@@ -229,7 +229,7 @@ int AllDir::Find(double nRadius, double nAngle, AllDir** icFound)
 	return -2;
 }
 
-int AllDir::Find( char * lpDir, AllDir** icFound)
+/*int AllDir::Find( char * lpDir, AllDir** icFound)
 {
 	long currDir = 0;
 	while( currDir < iv_nLevelDir ){
@@ -259,7 +259,7 @@ int AllDir::Find( char * lpDir, AllDir** icFound)
 	}
 	return 0;
 	
-}
+}*/
 
 int AllDir::GetRangeFromStep (int nStep,
 						  double &nStartRadius,
