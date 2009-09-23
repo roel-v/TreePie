@@ -2,7 +2,7 @@
 <VisualStudioProject
 	ProjectType="Visual C++"
 	Version="9.00"
-	Name="TreePIE"
+	Name="TreePIE_experimental"
 	ProjectGUID="{F1867877-075E-44C4-BBE5-CF54C9BCCDC0}"
 	RootNamespace="TreePIE"
 	AssemblyReferenceSearchPaths="&quot;..\..\Program Files\Microsoft Visual Studio 8\VC\PlatformSDK\Include&quot;"
@@ -281,6 +281,14 @@
 						PreprocessorDefinitions=""
 					/>
 				</FileConfiguration>
+			</File>
+			<File
+				RelativePath=".\ntfs_journal.cpp"
+				>
+			</File>
+			<File
+				RelativePath=".\ntfs_journal.h"
+				>
 			</File>
 			<File
 				RelativePath="OpenfileBox.cpp"
