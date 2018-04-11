@@ -66,8 +66,8 @@ INT64 AllDir::ListAllDir( LPSTR sFile,LPSTR sDirName)
 	WIN32_FIND_DATA hFind;
 	INT64 nSize =0;
 	
-	char sCompleteFile[MAX_PATH];
-	char sListFile[MAX_PATH];
+	char sCompleteFile[512];
+	char sListFile[512];
 	long nLevelDir;
 
 	// aggiungo "*.*" assume la DIR con \ finale
@@ -229,7 +229,7 @@ int AllDir::Find(double nRadius, double nAngle, AllDir** icFound)
 	return -2;
 }
 
-/*int AllDir::Find( char * lpDir, AllDir** icFound)
+int AllDir::Find( char * lpDir, AllDir** icFound)
 {
 	long currDir = 0;
 	while( currDir < iv_nLevelDir ){
@@ -259,7 +259,7 @@ int AllDir::Find(double nRadius, double nAngle, AllDir** icFound)
 	}
 	return 0;
 	
-}*/
+}
 
 int AllDir::GetRangeFromStep (int nStep,
 						  double &nStartRadius,

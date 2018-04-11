@@ -62,10 +62,9 @@ const double RADIUS = 0.4f;
 class AllDir: public Displayer
 {
 	AllDir **iv_aList;
-	char iv_sDirName[MAX_PATH];
+	char iv_sDirName[512];
 	long iv_nLevelDir;
 	int iv_bSorted;
-private:
 
 protected:
 	double iv_nStartAngle;
@@ -89,7 +88,7 @@ public:
 
 	double	Paint(double nAngle,double nStartAngle,int nStep,INT64 nUpSize,bool bLit);
 	int		Find(double radius, double nAngle,AllDir **icFound);
-	//int		Find( char * lpDir, AllDir** icFound);
+	int		Find( char * lpDir, AllDir** icFound);
 
 	char*	GetName(){return iv_sDirName;};
 	double	Repaint(bool bLit,char * sbuffer,char  * sCenterMsg);
