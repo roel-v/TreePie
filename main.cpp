@@ -49,7 +49,7 @@ CHAR szAppName[]="TreePie";
 #define WM_COMPLETE     (WM_USER + 0)
 
 
-LONG WINAPI MainWndProc (HWND, UINT, WPARAM, LPARAM); 
+LRESULT CALLBACK MainWndProc (HWND, UINT, WPARAM, LPARAM); 
 BOOL bSetupPixelFormat(HDC); 
 
 
@@ -129,7 +129,7 @@ int WINAPI WinMain (HINSTANCE hInstance,
 	gW.hInst= hInstance;
 	/* Register the frame class */ 
 	wndclass.style         = CS_DBLCLKS; 
-	wndclass.lpfnWndProc   = (WNDPROC)MainWndProc; 
+	wndclass.lpfnWndProc   = MainWndProc; 
 	wndclass.cbClsExtra    = 0; 
 	wndclass.cbWndExtra    = 0; 
 	wndclass.hInstance     = hInstance; 
@@ -162,11 +162,14 @@ int WINAPI WinMain (HINSTANCE hInstance,
 	if (strlen(lpCmdLine)>0) // sandro manni fix
 	{
 		//parametri
-		int len = strlen(lpCmdLine);
+		const size_t len = strlen(lpCmdLine);
 		if (len>=2 && lpCmdLine[0]=='"' && lpCmdLine[len-1]=='"')
-			lstrcpyn(gW.lpCmdLine, &lpCmdLine[1],len-1);
+		{
+			const size_t copyLen = (len - 1 < sizeof(gW.lpCmdLine)) ? len - 1 : sizeof(gW.lpCmdLine);
+			lstrcpyn(gW.lpCmdLine, &lpCmdLine[1], static_cast<int>(copyLen));
+		}
 		else
-			lstrcpy(gW.lpCmdLine, lpCmdLine);
+			lstrcpyn(gW.lpCmdLine, lpCmdLine, static_cast<int>(sizeof(gW.lpCmdLine)));
 	}
 	else
 	{
@@ -295,12 +298,12 @@ void manage_WM_LBUTTONDOWN(HWND hWnd,WPARAM  wParam, LPARAM  lParam)
 
 void startup()
 {
-	glClearColor(0.4,0.4,0.9,0.0);
+	glClearColor(0.4f,0.4f,0.9f,0.0f);
 	glClear( GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT ); 
 	glPushMatrix();
 		glPushMatrix();
-			glScalef(0.09,0.09,0.09);	
-			glRotatef (-45.0 + rand()%20, 1.0, 0.1, 0.1);
+			glScalef(0.09f,0.09f,0.09f);	
+			glRotatef (-45.0f + static_cast<GLfloat>(rand()%20), 1.0f, 0.1f, 0.1f);
 			glTranslated(-7.0,0.0,-2.0);	
 
 			DrawSplash();
@@ -308,12 +311,12 @@ void startup()
 
 		glColor3ub(220,220,220);
 		glTranslated(0.0,0.0,-0.1);	
-		glRasterPos2f(-2.0, 1.2);
+		glRasterPos2f(-2.0f, 1.2f);
 		glPrint("working ");
 
 		if(strlen(gW.lpCmdLine)>0)
 		{								
-			glRasterPos2f(-2.0, 1.0);
+			glRasterPos2f(-2.0f, 1.0f);
 			char sBuffer[1024];
 			lstrcpy(sBuffer,gW.lpCmdLine);
 			glPrint(sBuffer);
@@ -337,13 +340,13 @@ void startup()
 	}
 }
 /* main window procedure */ 
-LONG WINAPI MainWndProc ( 
+LRESULT CALLBACK MainWndProc ( 
 												 HWND    hWnd, 
 												 UINT    uMsg, 
 												 WPARAM  wParam, 
 												 LPARAM  lParam) 
 { 
-	LONG    lRet = 1; 
+	LRESULT    lRet = 1; 
 	PAINTSTRUCT    ps; 
 
 	switch (uMsg) { 
@@ -607,7 +610,7 @@ GLvoid drawScene(GLvoid)
 		g_icFoundPtr->Repaint(TRUE, "","");
 
 		char sbuffer[2040];
-		sprintf(sbuffer,"current root: '%s'",g_icCurrentPtr->GetName() );
+		snprintf(sbuffer, sizeof(sbuffer), "current root: '%s'", g_icCurrentPtr->GetName());
 
 		if (g_icCurrentPtr != &g_icAllDir)
 			g_icFoundPtr->StatusMessage(sbuffer,"UP");
@@ -620,7 +623,7 @@ GLvoid drawScene(GLvoid)
 	}else {
 
 		char sbuffer[2040];
-		sprintf(sbuffer,"current root: '%s'",g_icCurrentPtr->GetName()  );
+		snprintf(sbuffer, sizeof(sbuffer), "current root: '%s'", g_icCurrentPtr->GetName());
 
 		g_icCurrentPtr->StatusMessage(sbuffer," ");
 
@@ -640,12 +643,12 @@ GLvoid glPrint(const char *fmt, ...)					// Custom GL "Print" Routine
 		return;											// Do Nothing
 
 	va_start(ap, fmt);									// Parses The String For Variables
-	vsprintf(text, fmt, ap);						// And Converts Symbols To Actual Numbers
+	vsnprintf(text, sizeof(text), fmt, ap);						// And Converts Symbols To Actual Numbers
 	va_end(ap);											// Results Are Stored In Text
 
 	glPushAttrib(GL_LIST_BIT);							// Pushes The Display List Bits
 	glListBase(base - 32);								// Sets The Base Character to 32
-	glCallLists(strlen(text), GL_UNSIGNED_BYTE, text);	// Draws The Display List Text
+	glCallLists(static_cast<GLsizei>(strlen(text)), GL_UNSIGNED_BYTE, text);	// Draws The Display List Text
 	glPopAttrib();										// Pops The Display List Bits
 }
 

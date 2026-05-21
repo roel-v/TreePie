@@ -1,10 +1,11 @@
 #pragma once
+#include <windows.h>
+
 class finderWrap
 {
 public:
 	finderWrap(void);
 	~finderWrap(void);
-	WINBASEAPI
 	__out
 	HANDLE
 	WINAPI
@@ -13,7 +14,6 @@ public:
     __out LPWIN32_FIND_DATA lpFindFileData
 			);
 
-	WINBASEAPI
 	BOOL
 	WINAPI
 	NextFile(

@@ -22,7 +22,7 @@ void WatchDirectory1(LPTSTR lpDir)
    TCHAR lpFile[_MAX_FNAME];
    TCHAR lpExt[_MAX_EXT];
 
-   _tsplitpath(lpDir, lpDrive, NULL, lpFile, lpExt);
+   _tsplitpath_s(lpDir, lpDrive, _countof(lpDrive), NULL, 0, lpFile, _countof(lpFile), lpExt, _countof(lpExt));
 
    lpDrive[2] = (TCHAR)'\\';
    lpDrive[3] = (TCHAR)'\0';

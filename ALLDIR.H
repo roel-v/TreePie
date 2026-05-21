@@ -31,6 +31,8 @@ and/or other materials provided with the distribution.
  OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY 
  OF SUCH DAMAGE.
 */
+#include <time.h>
+
 #define CHECKMESSAGE MSG        msg;\
 if ( PeekMessage(&msg, NULL, 0, 0, PM_NOREMOVE) == TRUE  )\
 if (GetMessage(&msg, NULL, 0, 0) ){ \
@@ -72,7 +74,7 @@ protected:
 	int GetRangeFromStep (int nStep,
 							  double &nStartRadius,
 							  double &nRadius );
-	 long iv_ActivityTime;
+	time_t iv_ActivityTime;
 
 int GetColor( bool blit, int &r,int &g,int &b   );
 public:

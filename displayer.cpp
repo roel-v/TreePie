@@ -101,7 +101,7 @@ void W32AllDir::DrawSector(double nStartAngle,double nAngle,double nStartRadius,
 		if(quadObj)
 		{
 			glPushMatrix();
-			long slices=(long)(nAngle/3.0);
+			GLint slices=static_cast<GLint>(nAngle/3.0);
 			slices= (slices >1 ?slices:2);
 
 			int r,g,b;
@@ -111,7 +111,7 @@ void W32AllDir::DrawSector(double nStartAngle,double nAngle,double nStartRadius,
 			// GLU_SILHOUETTE
 		  // ------------------------------------
 			gluQuadricDrawStyle (quadObj, GLU_SILHOUETTE );
-			long redComponent = 10 - (time(0) - iv_ActivityTime);
+			int redComponent = static_cast<int>(10 - (time(0) - iv_ActivityTime));
 			if (redComponent <= 0)			
 				redComponent = 0;
 			else			
@@ -134,10 +134,10 @@ void W32AllDir::DrawSector(double nStartAngle,double nAngle,double nStartRadius,
 				nAngle    	);
 
 			if (bLit){
-				glColor3ub(148+ redComponent,169,201);
+				glColor3ub(static_cast<GLubyte>(148 + redComponent),169,201);
 			}
 			else{
-				glColor3ub(255 ,255 - redComponent,255 - redComponent);
+				glColor3ub(255, static_cast<GLubyte>(255 - redComponent), static_cast<GLubyte>(255 - redComponent));
 			}
 
 			// GLU_FILL
@@ -148,7 +148,7 @@ void W32AllDir::DrawSector(double nStartAngle,double nAngle,double nStartRadius,
 			// glTranslated(0.0,0.0,-0.1);		
 
 			
-			glColor3ub(r ,g - redComponent,b - redComponent);
+			glColor3ub(static_cast<GLubyte>(r), static_cast<GLubyte>(g - redComponent), static_cast<GLubyte>(b - redComponent));
 
 			gluPartialDisk( quadObj,  
 				nStartRadius,  

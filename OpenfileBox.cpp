@@ -21,7 +21,7 @@ CBrowseForFolder::CBrowseForFolder(const HWND hParent, const LPITEMIDLIST pidl, 
 	SetRoot(pidl);
 	SetTitle(strTitle);
 	m_bi.lpfn = BrowseCallbackProc;
-	m_bi.lParam = reinterpret_cast<long>(this);
+	m_bi.lParam = reinterpret_cast<LPARAM>(this);
 	m_bi.pszDisplayName = m_szSelected;
 }
 
@@ -119,7 +119,7 @@ void CBrowseForFolder::EnableOK(const bool bEnable) const
 	if (m_hwnd == NULL)
 		return;
 
-	SendMessage(m_hwnd, BFFM_ENABLEOK, (long)bEnable, NULL);
+	SendMessage(m_hwnd, BFFM_ENABLEOK, static_cast<WPARAM>(bEnable), NULL);
 }
 
 void CBrowseForFolder::SetSelection(const LPITEMIDLIST pidl) const
@@ -127,7 +127,7 @@ void CBrowseForFolder::SetSelection(const LPITEMIDLIST pidl) const
 	if (m_hwnd == NULL)
 		return;
 
-	SendMessage(m_hwnd, BFFM_SETSELECTION, FALSE, (long)(pidl));
+	SendMessage(m_hwnd, BFFM_SETSELECTION, FALSE, reinterpret_cast<LPARAM>(pidl));
 }
 
 void CBrowseForFolder::SetSelection(const char* strPath) const
@@ -135,7 +135,7 @@ void CBrowseForFolder::SetSelection(const char* strPath) const
 	if (m_hwnd == NULL)
 		return;
 
-	SendMessage(m_hwnd, BFFM_SETSELECTION, TRUE, (long)(strPath));
+	SendMessage(m_hwnd, BFFM_SETSELECTION, TRUE, reinterpret_cast<LPARAM>(strPath));
 }
 
 void CBrowseForFolder::SetStatusText(const char* strText) const
@@ -143,7 +143,7 @@ void CBrowseForFolder::SetStatusText(const char* strText) const
 	if (m_hwnd == NULL)
 		return;
 
-	SendMessage(m_hwnd, BFFM_SETSTATUSTEXT, NULL, reinterpret_cast<long>(strText));
+	SendMessage(m_hwnd, BFFM_SETSTATUSTEXT, NULL, reinterpret_cast<LPARAM>(strText));
 }
 
 int __stdcall CBrowseForFolder::BrowseCallbackProc(HWND hwnd, UINT uMsg, LPARAM lParam, LPARAM lpData)

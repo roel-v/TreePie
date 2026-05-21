@@ -110,7 +110,7 @@ INT64 AllDir::ListAllDir( LPSTR sFile,LPSTR sDirName)
     int j = 0;
 	hFirst = FindFirstFile( sListFile , &hFind );
 	do {
-		// se è una dir
+		// se ï¿½ una dir
 		if ( (hFind.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) &&
 			!(hFind.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) &&
 			 ( hFind.cFileName[strlen(hFind.cFileName)-1]!='.') )
@@ -170,7 +170,7 @@ double AllDir::Repaint(bool bLit, char  * sbuffer,char  * sCenterMsg)
 double AllDir::Paint(double nAngle,double nStartAngle,int nStep,INT64 nUpSize,bool bLit)
 {
 	// calcolo l'angolo a partire dall'angolo 
-	// che mi è stato passato
+	// che mi ï¿½ stato passato
 	// in proporzione alle dimensioni di questa dir e quella sopra
 	// ------------------------------------------------------------
 
@@ -233,8 +233,8 @@ int AllDir::Find( char * lpDir, AllDir** icFound)
 {
 	long currDir = 0;
 	while( currDir < iv_nLevelDir ){
-		unsigned int l = strlen(lpDir);
-		unsigned int p = 0;
+		size_t l = strlen(lpDir);
+		size_t p = 0;
 		while (p<=l ){ //&& p<l2){
 			if (iv_aList[currDir]->iv_sDirName[p]!=  lpDir[p]	  &&
 				iv_aList[currDir]->iv_sDirName[p]!= (lpDir[p]+32) &&
@@ -320,14 +320,14 @@ int AllDir::GetColor( bool blit, int &r,int &g,int &b   )
 		g = 250;
 		b = 250;		
 	}
-	int pos =(int) iv_nStartAngle/360.0*palettelen;
+	int pos = static_cast<int>(iv_nStartAngle / 360.0 * palettelen);
 	if (iv_nStep==2){
-		r = palette[pos*3]*0.9;
-		g = palette[pos*3+1]*0.9;
-		b = palette[pos*3+2]*0.9;
-		curcolor[0]=r*1.01;
-		curcolor[1]=g*1.01;
-		curcolor[2]=b*1.01;
+		r = static_cast<int>(palette[pos*3] * 0.9);
+		g = static_cast<int>(palette[pos*3+1] * 0.9);
+		b = static_cast<int>(palette[pos*3+2] * 0.9);
+		curcolor[0]=static_cast<int>(r * 1.01);
+		curcolor[1]=static_cast<int>(g * 1.01);
+		curcolor[2]=static_cast<int>(b * 1.01);
 
 	}
 	if (iv_nStep>2){
