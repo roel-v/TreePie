@@ -23,10 +23,12 @@ Copyright (c) 2001/2009, Marco Borgna (mailto:borgna.marco@gmail.com)
 #include <string>
 #include <shlobj.h>
 #include "Shlwapi.h"
-#include "AllDir.h"		
-#include "displayer.h"
+#include "DirectoryNode.h"
+#include "DirectoryScanner.h"
+#include "OpenGLRadialRenderer.h"
+#include "RadialLayout.h"
 #include "main.h"		// Classi di winmain 
-#include "OpenfileBox.h"		// Classi di winmain 
+#include "OpenfileBox.h"		// Classi di winmain
 
 
 bool DrawSplash();
@@ -63,12 +65,12 @@ DWORD WINAPI createObjects(LPVOID  );
 
 void mb_log(char * );
 
-/*AllDir Globals*/
-W32AllDir g_icAllDir((W32AllDir *)0);
-
-W32AllDir *g_icFoundPtr=0;
-W32AllDir *g_icCurrentPtr = &g_icAllDir;
-HANDLE ghThread = 0; 
+DirectoryNode g_rootDirectory;
+DirectoryNode *g_foundDirectory = 0;
+DirectoryNode *g_currentDirectory = &g_rootDirectory;
+DirectoryScanner g_directoryScanner;
+OpenGLRadialRenderer g_radialRenderer;
+HANDLE ghThread = 0;
 bool gScanning = false;
 
 //double gnStartAngle=0.;
@@ -274,16 +276,15 @@ void manage_WM_LBUTTONDOWN(HWND hWnd,WPARAM  wParam, LPARAM  lParam)
 	// angolo
 	nAngle = 360-((atan2( nX ,nY )+pi)/(2*pi)) *360.0 ; 
 
-	W32AllDir *icFound;
-	static W32AllDir *icOldFound=0;
+	DirectoryNode *icFound;
 
-	g_icFoundPtr =0;
+	g_foundDirectory =0;
 	//cerco nella lista distanza e angolo
-	if ( g_icCurrentPtr->Find( sqrt(nX*nX+nY*nY),nAngle,(AllDir**)&icFound)>=0 )
+	if (RadialLayout::FindByPolar(*g_currentDirectory, sqrt(nX*nX+nY*nY), nAngle, &icFound) >= 0)
 	{
 		gluUnProject( 0., 30.,0.0f,mw,mp,vw,&nX ,&nY,&Dummy);
 
-		g_icFoundPtr = icFound;
+		g_foundDirectory = icFound;
 
 		drawScene();		
 	} else
@@ -326,7 +327,7 @@ void startup()
 	SWAPBUFFERS; 
 
 	if ( !gScanning ){ //&& !ghThread
-		g_icFoundPtr = 0;
+		g_foundDirectory = 0;
 		DWORD dwThreadId; 
 
 		ghThread = CreateThread( 
@@ -360,8 +361,8 @@ LRESULT CALLBACK MainWndProc (
 				manage_WM_LBUTTONDOWN(hWnd,wParam, lParam);  
 
 			if (!gScanning)
-				if (g_icFoundPtr)
-					ShellExecute(hWnd, "explore", g_icFoundPtr->GetName(), NULL, NULL, SW_SHOWNORMAL);
+				if (g_foundDirectory)
+					ShellExecute(hWnd, "explore", g_foundDirectory->GetName(), NULL, NULL, SW_SHOWNORMAL);
 			break;
 
 		case WM_PAINT: 
@@ -419,12 +420,12 @@ LRESULT CALLBACK MainWndProc (
 			if (!gScanning){
 				manage_WM_LBUTTONDOWN(hWnd,wParam, lParam);
 
-				if (g_icFoundPtr && g_icFoundPtr->iv_nStep != 1)
-					g_icCurrentPtr = g_icFoundPtr;
-				else if (g_icFoundPtr && g_icFoundPtr->iv_nStep == 1)
-					g_icCurrentPtr = &g_icAllDir;
+				if (g_foundDirectory && g_foundDirectory->Step() != 1)
+					g_currentDirectory = g_foundDirectory;
+				else if (g_foundDirectory && g_foundDirectory->Step() == 1)
+					g_currentDirectory = &g_rootDirectory;
 
-				g_icFoundPtr = NULL;
+				g_foundDirectory = NULL;
 
 				drawScene();
 			}
@@ -552,17 +553,17 @@ GLvoid resize( GLsizei x, GLsizei y,GLsizei width, GLsizei height )
 DWORD WINAPI createObjects(LPVOID lpParam ) 
 { 	
 	gScanning =true;
-	g_icCurrentPtr = &g_icAllDir;
+	g_currentDirectory = &g_rootDirectory;
 	if (lstrlen(gW.lpCmdLine)>0){
 		char sBuffer[1024];
 
 		lstrcpy(sBuffer,gW.lpCmdLine);
 		lstrcat(sBuffer,"\\");
 
-		g_icCurrentPtr->ListAllDir(sBuffer,gW.lpCmdLine);
+		g_directoryScanner.Scan(*g_currentDirectory, sBuffer, gW.lpCmdLine);
 
 	}else{
-		g_icCurrentPtr->ListAllDir("c:\\","c:");
+		g_directoryScanner.Scan(*g_currentDirectory, "c:\\", "c:");
 	}
 
 	gbCreate= true;
@@ -577,9 +578,9 @@ DWORD WINAPI createObjects(LPVOID lpParam )
 
 DWORD WINAPI deleteObjects( ) 
 { 	
-	g_icCurrentPtr->FreeAll();
+	g_currentDirectory->ClearChildren();
 	return 0;
-} 
+}
 
 GLvoid initializeGL() 
 { 
@@ -598,23 +599,23 @@ GLvoid drawScene(GLvoid)
 	glTranslated(0.0,0.0,-0.9);	
 
 
-	g_icCurrentPtr->Paint(360.0f,0,1,0,FALSE);    
+	RadialLayout::Paint(*g_currentDirectory, g_radialRenderer, 360.0f, 0, 1, 0, false);
 	// todo fix this double call and use vertex buffer
 
 
 	glPopMatrix();  
 
-	if (g_icFoundPtr){
+	if (g_foundDirectory){
 
-		g_icFoundPtr->Repaint(TRUE, "","");
+		g_radialRenderer.Repaint(*g_foundDirectory, true);
 
 		char sbuffer[2040];
-		snprintf(sbuffer, sizeof(sbuffer), "current root: '%s'", g_icCurrentPtr->GetName());
+		snprintf(sbuffer, sizeof(sbuffer), "current root: '%s'", g_currentDirectory->GetName());
 
-		if (g_icCurrentPtr != &g_icAllDir)
-			g_icFoundPtr->StatusMessage(sbuffer,"UP");
+		if (g_currentDirectory != &g_rootDirectory)
+			g_radialRenderer.StatusMessage(*g_foundDirectory, sbuffer, "UP");
 		else
-			g_icFoundPtr->StatusMessage(sbuffer," ");
+			g_radialRenderer.StatusMessage(*g_foundDirectory, sbuffer, " ");
 
 
 
@@ -622,9 +623,9 @@ GLvoid drawScene(GLvoid)
 	}else {
 
 		char sbuffer[2040];
-		snprintf(sbuffer, sizeof(sbuffer), "current root: '%s'", g_icCurrentPtr->GetName());
+		snprintf(sbuffer, sizeof(sbuffer), "current root: '%s'", g_currentDirectory->GetName());
 
-		g_icCurrentPtr->StatusMessage(sbuffer," ");
+		g_radialRenderer.StatusMessage(*g_currentDirectory, sbuffer, " ");
 
 	}
 

@@ -146,18 +146,22 @@
     </Bscmake>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <ClCompile Include="AllDir.cpp" />
-    <ClCompile Include="displayer.cpp" />
+    <ClCompile Include="DirectoryNode.cpp" />
+    <ClCompile Include="DirectoryScanner.cpp" />
     <ClCompile Include="main.cpp" />
+    <ClCompile Include="OpenGLRadialRenderer.cpp" />
     <ClCompile Include="OpenfileBox.cpp" />
+    <ClCompile Include="RadialLayout.cpp" />
     <ClCompile Include="Splash.cpp" />
     <ClCompile Include="watch.cpp" />
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="AllDir.h" />
-    <ClInclude Include="displayer.h" />
+    <ClInclude Include="DirectoryNode.h" />
+    <ClInclude Include="DirectoryScanner.h" />
     <ClInclude Include="main.h" />
+    <ClInclude Include="OpenGLRadialRenderer.h" />
     <ClInclude Include="OpenfileBox.h" />
+    <ClInclude Include="RadialLayout.h" />
     <ClInclude Include="resource.h" />
   </ItemGroup>
   <ItemGroup>
