@@ -1,2 +1,6 @@
 .vs
-TreePIE.vcxproj.user
+.serena
+TreePie.vcxproj.user
+
+Debug/
+Release/
