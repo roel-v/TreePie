@@ -27,9 +27,6 @@
     <ClCompile Include="main.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="ntfs_journal.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
     <ClCompile Include="OpenfileBox.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -42,9 +39,6 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="AllDir.h">
-      <Filter>Source Files</Filter>
-    </ClInclude>
-    <ClInclude Include="ntfs_journal.h">
       <Filter>Source Files</Filter>
     </ClInclude>
     <ClInclude Include="displayer.h">
@@ -69,12 +63,6 @@
     </ResourceCompile>
   </ItemGroup>
   <ItemGroup>
-    <Image Include="folder.bmp">
-      <Filter>Resource Files</Filter>
-    </Image>
-    <Image Include="folderOPEN.bmp">
-      <Filter>Resource Files</Filter>
-    </Image>
     <Image Include="icon1.ico">
       <Filter>Resource Files</Filter>
     </Image>
