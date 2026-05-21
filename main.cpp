@@ -23,9 +23,8 @@ Copyright (c) 2001/2009, Marco Borgna (mailto:borgna.marco@gmail.com)
 #include <string>
 #include <shlobj.h>
 #include "Shlwapi.h"
-#include "alldir.h"		
+#include "AllDir.h"		
 #include "displayer.h"
-#include "treeview.h"	
 #include "main.h"		// Classi di winmain 
 #include "OpenfileBox.h"		// Classi di winmain 
 

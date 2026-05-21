@@ -148,7 +148,6 @@
   <ItemGroup>
     <ClCompile Include="AllDir.cpp" />
     <ClCompile Include="displayer.cpp" />
-    <ClCompile Include="finderWrap.cpp" />
     <ClCompile Include="main.cpp" />
     <ClCompile Include="OpenfileBox.cpp" />
     <ClCompile Include="Splash.cpp" />
@@ -157,7 +156,6 @@
   <ItemGroup>
     <ClInclude Include="AllDir.h" />
     <ClInclude Include="displayer.h" />
-    <ClInclude Include="finderWrap.h" />
     <ClInclude Include="main.h" />
     <ClInclude Include="OpenfileBox.h" />
     <ClInclude Include="resource.h" />

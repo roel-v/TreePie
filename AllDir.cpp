@@ -23,8 +23,7 @@ Copyright (c) 2001/2009, Marco Borgna (mailto:borgna.marco@gmail.com)
 
 
 //extern HWND ghStatusWnd;
-#include "alldir.h"
-#include "treeview.h"
+#include "AllDir.h"
 extern void WatchDirectory1(LPTSTR lpDir);
 extern void mb_log(char * );
    

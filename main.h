@@ -48,9 +48,6 @@ class winmain
 {
 public:
 	HINSTANCE hInst;
-#ifdef TREEVIEW
-	HWND hWndTreeView;
-#endif	
 	char lpCmdLine[1024];
 	HWND  hWnd; 
 //	HWND hStatusWnd;

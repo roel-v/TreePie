@@ -21,8 +21,6 @@ Copyright (c) 2001/2009, Marco Borgna (mailto:borgna.marco@gmail.com)
 #include <GL/glu.h> 
 
 #include "main.h"
-#include "treeview.h"
-
 #include "AllDir.h"
 #include "displayer.h"
 
