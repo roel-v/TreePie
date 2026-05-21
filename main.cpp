@@ -79,6 +79,7 @@ const double SPLASH_CENTER_X = 14.3851289749145;
 const double SPLASH_CENTER_Y = -0.5;
 const double SPLASH_CENTER_Z = 2.91845142841339;
 const GLfloat SPLASH_ROTATION_DEGREES = -45.0f;
+double g_projectionWidth = 6.0;
 
 // NEHE :D
 GLvoid BuildFont(GLvoid) // Build Our Bitmap Font
@@ -114,7 +115,45 @@ GLvoid KillFont(GLvoid) // Delete The Font List
     glDeleteLists(base, 96); // Delete All 96 Characters
 }
 
-int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nCmdShow) {
+HFONT CreateTreePieFont()
+{
+    return CreateFont(-12, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, ANSI_CHARSET, OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS,
+                      ANTIALIASED_QUALITY, FF_DONTCARE | DEFAULT_PITCH, "Arial");
+}
+
+int MeasureTextWidth(const char* text)
+{
+    SIZE size = {0, 0};
+    HFONT font = CreateTreePieFont();
+    HFONT oldfont = (HFONT)SelectObject(gW.hDC, font);
+
+    GetTextExtentPoint32(gW.hDC, text, static_cast<int>(strlen(text)), &size);
+
+    SelectObject(gW.hDC, oldfont);
+    DeleteObject(font);
+    return size.cx;
+}
+
+GLfloat CenteredRasterX(const char* text)
+{
+    GLint viewport[4];
+    glGetIntegerv(GL_VIEWPORT, viewport);
+    if (viewport[2] <= 0) {
+        return 0.0f;
+    }
+
+    const double textWidth = MeasureTextWidth(text) * g_projectionWidth / viewport[2];
+    return static_cast<GLfloat>(-textWidth / 2.0);
+}
+
+void glPrintCentered(float y, const char* text)
+{
+    glRasterPos2f(CenteredRasterX(text), y);
+    glPrint(text);
+}
+
+int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nCmdShow)
+{
     MSG msg;
     WNDCLASS wndclass;
     HICON hLargeIcon;
@@ -212,7 +251,8 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
     return 0;
 }
 
-void manage_WM_CREATE(HWND hWnd) {
+void manage_WM_CREATE(HWND hWnd)
+{
     RECT rect;
     gW.hDC = GetDC(hWnd);
 
@@ -226,7 +266,8 @@ void manage_WM_CREATE(HWND hWnd) {
     initializeGL();
 }
 
-void manage_WM_COMPLETE(HWND hWnd, WPARAM wParam, LPARAM lParam) {
+void manage_WM_COMPLETE(HWND hWnd, WPARAM wParam, LPARAM lParam)
+{
     RECT rect;
 
     GetClientRect(hWnd, &rect);
@@ -234,7 +275,8 @@ void manage_WM_COMPLETE(HWND hWnd, WPARAM wParam, LPARAM lParam) {
 
     drawScene();
 }
-void manage_WM_SIZE(HWND hWnd, WPARAM wParam, LPARAM lParam) {
+void manage_WM_SIZE(HWND hWnd, WPARAM wParam, LPARAM lParam)
+{
     RECT rect;
     GetClientRect(hWnd, &rect);
 
@@ -243,7 +285,8 @@ void manage_WM_SIZE(HWND hWnd, WPARAM wParam, LPARAM lParam) {
     drawScene();
 }
 
-void manage_WM_LBUTTONDOWN(HWND hWnd, WPARAM wParam, LPARAM lParam) {
+void manage_WM_LBUTTONDOWN(HWND hWnd, WPARAM wParam, LPARAM lParam)
+{
 
     double nAngle, nX, nY, Dummy;
     RECT rect;
@@ -283,7 +326,8 @@ void manage_WM_LBUTTONDOWN(HWND hWnd, WPARAM wParam, LPARAM lParam) {
     }
 }
 
-void startup() {
+void startup()
+{
     glClearColor(0.4f, 0.4f, 0.9f, 0.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     glMatrixMode(GL_MODELVIEW);
@@ -299,14 +343,12 @@ void startup() {
 
     glColor3ub(220, 220, 220);
     glTranslated(0.0, 0.0, -0.1);
-    glRasterPos2f(-2.0f, 1.2f);
-    glPrint("working ");
+    glPrintCentered(1.2f, "working ");
 
     if (strlen(gW.lpCmdLine) > 0) {
-        glRasterPos2f(-2.0f, 1.0f);
         char sBuffer[1024];
         lstrcpy(sBuffer, gW.lpCmdLine);
-        glPrint(sBuffer);
+        glPrintCentered(1.0f, sBuffer);
     }
     glPopMatrix();
     glFlush();
@@ -326,7 +368,8 @@ void startup() {
     }
 }
 /* main window procedure */
-LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
+LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
+{
     LRESULT lRet = 1;
     PAINTSTRUCT ps;
 
@@ -478,7 +521,8 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
     return lRet;
 }
 
-BOOL bSetupPixelFormat(HDC hdc) {
+BOOL bSetupPixelFormat(HDC hdc)
+{
     PIXELFORMATDESCRIPTOR pfd, *ppfd;
     int pixelformat;
 
@@ -512,7 +556,8 @@ BOOL bSetupPixelFormat(HDC hdc) {
 
 /* OpenGL code */
 
-GLvoid resize(GLsizei x, GLsizei y, GLsizei width, GLsizei height) {
+GLvoid resize(GLsizei x, GLsizei y, GLsizei width, GLsizei height)
+{
     GLfloat aspect;
 
     /*	char s[1024];
@@ -525,11 +570,13 @@ GLvoid resize(GLsizei x, GLsizei y, GLsizei width, GLsizei height) {
     glViewport(x, y, width, height);
     if (width > height) {
         aspect = (GLfloat)width / height;
+        g_projectionWidth = 6.0 * aspect;
         glMatrixMode(GL_PROJECTION);
         glLoadIdentity();
         gluOrtho2D(-3.0 * aspect, 3.0 * aspect, -3.0, 3.0);
     } else {
         aspect = (GLfloat)height / width;
+        g_projectionWidth = 6.0;
         glMatrixMode(GL_PROJECTION);
         glLoadIdentity();
         gluOrtho2D(-3.0, 3.0, -3.0 * aspect, 3.0 * aspect);
@@ -537,7 +584,8 @@ GLvoid resize(GLsizei x, GLsizei y, GLsizei width, GLsizei height) {
     glMatrixMode(GL_MODELVIEW);
 }
 
-DWORD WINAPI createObjects(LPVOID lpParam) {
+DWORD WINAPI createObjects(LPVOID lpParam)
+{
     gScanning = true;
     g_currentDirectory = &g_rootDirectory;
     if (lstrlen(gW.lpCmdLine) > 0) {
@@ -560,19 +608,22 @@ DWORD WINAPI createObjects(LPVOID lpParam) {
     return 0;
 }
 
-DWORD WINAPI deleteObjects() {
+DWORD WINAPI deleteObjects()
+{
     g_currentDirectory->ClearChildren();
     return 0;
 }
 
-GLvoid initializeGL() {
+GLvoid initializeGL()
+{
     glClearColor(.9f, .9f, .9f, 1.f);
     glClearDepth(1.0);
     glEnable(GL_DEPTH_TEST);
     BuildFont();
 }
 
-GLvoid drawScene(GLvoid) {
+GLvoid drawScene(GLvoid)
+{
     glClearColor(1, 1, 1, 0);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     glPushMatrix();
@@ -629,7 +680,8 @@ GLvoid glPrint(const char* fmt, ...) // Custom GL "Print" Routine
 // DEBUG FUNCTIONS
 // ---------------
 
-void mb_log(char* sL) {
+void mb_log(char* sL)
+{
     /*
     FILE *f;
     f=fopen("c:\\easylog.txt","a+");
