@@ -6196,7 +6196,8 @@ double splashTriangle[SPLASHTRIANGLE] = {
     -23.20918655395508,  0,        -0.896351158618927,  -24.85729598999023,  -1,       1.334518790245056,
     -24.85729598999023,  -0.5,     5.527699947357178,   -24.85729598999023,  0,        3.367369651794434};
 
-bool DrawSplash() {
+bool DrawSplash()
+{
 
     glBegin(GL_TRIANGLES);
     for (int i = 0; i < SPLASHTRIANGLE; i += 9) {

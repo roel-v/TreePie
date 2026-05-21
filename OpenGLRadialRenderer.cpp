@@ -19,7 +19,8 @@ const int palette[] = {229, 236, 255, 255, 229, 249, 229, 249, 255, 168, 191, 25
                        168, 191, 255, 107, 147, 255, 255, 229, 236, 229, 255, 248, 255, 216, 111, 255, 232,
                        158, 255, 235, 221, 229, 255, 234, 236, 255, 220, 249, 255, 229, 255, 248, 228};
 
-void GetColor(const DirectoryNode& node, bool lit, int& r, int& g, int& b) {
+void GetColor(const DirectoryNode& node, bool lit, int& r, int& g, int& b)
+{
     r = 250;
     g = 250;
     b = 250;
@@ -53,7 +54,8 @@ void GetColor(const DirectoryNode& node, bool lit, int& r, int& g, int& b) {
 }
 } // namespace
 
-void OpenGLRadialRenderer::StatusMessage(DirectoryNode& node, const char* message, const char* centerMessage) {
+void OpenGLRadialRenderer::StatusMessage(DirectoryNode& node, const char* message, const char* centerMessage)
+{
     glColor3ub(155, 67, 120);
 
     glMatrixMode(GL_PROJECTION);
@@ -102,7 +104,8 @@ void OpenGLRadialRenderer::StatusMessage(DirectoryNode& node, const char* messag
 }
 
 void OpenGLRadialRenderer::DrawSector(DirectoryNode& node, double startAngle, double sweepAngle, double startRadius,
-                                      double radius, bool lit) {
+                                      double radius, bool lit)
+{
     GLUquadricObj* quadObj = gluNewQuadric();
     if (!quadObj) {
         return;
@@ -150,7 +153,8 @@ void OpenGLRadialRenderer::DrawSector(DirectoryNode& node, double startAngle, do
     gluDeleteQuadric(quadObj);
 }
 
-double OpenGLRadialRenderer::Repaint(DirectoryNode& node, bool lit) {
+double OpenGLRadialRenderer::Repaint(DirectoryNode& node, bool lit)
+{
     glPushMatrix();
     const double paintedAngle = RadialLayout::Repaint(node, *this, lit);
     glPopMatrix();

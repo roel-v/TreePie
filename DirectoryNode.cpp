@@ -4,15 +4,18 @@
 
 DirectoryNode::DirectoryNode()
     : children_(0), childCount_(0), childCapacity_(0), size_(0), startAngle_(0.0), sweepAngle_(360.0), step_(1),
-      activityTime_(0) {
+      activityTime_(0)
+{
     name_[0] = '\0';
 }
 
-DirectoryNode::~DirectoryNode() {
+DirectoryNode::~DirectoryNode()
+{
     ClearChildren();
 }
 
-void DirectoryNode::ClearChildren() {
+void DirectoryNode::ClearChildren()
+{
     for (size_t index = 0; index < childCount_; ++index) {
         delete children_[index];
     }
@@ -23,7 +26,8 @@ void DirectoryNode::ClearChildren() {
     size_ = 0;
 }
 
-DirectoryNode* DirectoryNode::AddChild() {
+DirectoryNode* DirectoryNode::AddChild()
+{
     if (childCount_ == childCapacity_) {
         const size_t newCapacity = childCapacity_ == 0 ? 8 : childCapacity_ * 2;
         DirectoryNode** newChildren =
@@ -42,7 +46,8 @@ DirectoryNode* DirectoryNode::AddChild() {
 }
 
 namespace {
-int LargerDirectoryFirst(const void* left, const void* right) {
+int LargerDirectoryFirst(const void* left, const void* right)
+{
     const DirectoryNode* leftNode = *static_cast<DirectoryNode* const*>(left);
     const DirectoryNode* rightNode = *static_cast<DirectoryNode* const*>(right);
 
@@ -56,62 +61,76 @@ int LargerDirectoryFirst(const void* left, const void* right) {
 }
 } // namespace
 
-void DirectoryNode::SortChildrenBySize() {
+void DirectoryNode::SortChildrenBySize()
+{
     if (childCount_ > 1) {
         qsort(children_, childCount_, sizeof(DirectoryNode*), LargerDirectoryFirst);
     }
 }
 
-size_t DirectoryNode::ChildCount() const {
+size_t DirectoryNode::ChildCount() const
+{
     return childCount_;
 }
 
-DirectoryNode* DirectoryNode::ChildAt(size_t index) const {
+DirectoryNode* DirectoryNode::ChildAt(size_t index) const
+{
     return children_[index];
 }
 
-void DirectoryNode::SetName(LPCSTR name) {
+void DirectoryNode::SetName(LPCSTR name)
+{
     lstrcpyn(name_, name ? name : "", ARRAYSIZE(name_));
 }
 
-char* DirectoryNode::GetName() {
+char* DirectoryNode::GetName()
+{
     return name_;
 }
 
-const char* DirectoryNode::GetName() const {
+const char* DirectoryNode::GetName() const
+{
     return name_;
 }
 
-void DirectoryNode::SetSize(INT64 size) {
+void DirectoryNode::SetSize(INT64 size)
+{
     size_ = size;
 }
 
-INT64 DirectoryNode::Size() const {
+INT64 DirectoryNode::Size() const
+{
     return size_;
 }
 
-void DirectoryNode::SetLayout(double startAngle, double sweepAngle, int step) {
+void DirectoryNode::SetLayout(double startAngle, double sweepAngle, int step)
+{
     startAngle_ = startAngle;
     sweepAngle_ = sweepAngle;
     step_ = step;
 }
 
-double DirectoryNode::StartAngle() const {
+double DirectoryNode::StartAngle() const
+{
     return startAngle_;
 }
 
-double DirectoryNode::SweepAngle() const {
+double DirectoryNode::SweepAngle() const
+{
     return sweepAngle_;
 }
 
-int DirectoryNode::Step() const {
+int DirectoryNode::Step() const
+{
     return step_;
 }
 
-void DirectoryNode::SetActivity() {
+void DirectoryNode::SetActivity()
+{
     activityTime_ = time(0);
 }
 
-time_t DirectoryNode::ActivityTime() const {
+time_t DirectoryNode::ActivityTime() const
+{
     return activityTime_;
 }

@@ -6,7 +6,8 @@ class DirectoryNode;
 
 class DirectoryRenderer {
 public:
-    virtual ~DirectoryRenderer() {
+    virtual ~DirectoryRenderer()
+    {
     }
     virtual void DrawSector(DirectoryNode& node, double startAngle, double sweepAngle, double startRadius,
                             double radius, bool lit) = 0;

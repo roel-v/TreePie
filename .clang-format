@@ -1,6 +1,15 @@
 BasedOnStyle: Microsoft
 AccessModifierOffset: -4
-BreakBeforeBraces: Attach
+BreakBeforeBraces: Custom
+BraceWrapping:
+  AfterFunction: true
+  AfterControlStatement: Never
+  AfterClass: false
+  AfterStruct: false
+  AfterEnum: false
+  AfterNamespace: false
+  BeforeElse: false
+  BeforeCatch: false
 ColumnLimit: 120
 IndentWidth: 4
 InsertBraces: true

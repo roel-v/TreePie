@@ -43,10 +43,12 @@ private:
     HWND m_hwnd;
 };
 
-inline UINT CBrowseForFolder::GetFlags() const {
+inline UINT CBrowseForFolder::GetFlags() const
+{
     return m_bi.ulFlags;
 }
 
-inline int CBrowseForFolder::GetImage() const {
+inline int CBrowseForFolder::GetImage() const
+{
     return m_bi.iImage;
 }

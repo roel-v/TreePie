@@ -9,7 +9,8 @@ const double kRadius = 0.4;
 }
 
 double RadialLayout::Paint(DirectoryNode& node, DirectoryRenderer& renderer, double sweepAngle, double startAngle,
-                           int step, INT64 parentSize, bool lit) {
+                           int step, INT64 parentSize, bool lit)
+{
     if (step != 1) {
         if (parentSize == 0) {
             sweepAngle = 0.0;
@@ -38,11 +39,13 @@ double RadialLayout::Paint(DirectoryNode& node, DirectoryRenderer& renderer, dou
     return sweepAngle;
 }
 
-double RadialLayout::Repaint(DirectoryNode& node, DirectoryRenderer& renderer, bool lit) {
+double RadialLayout::Repaint(DirectoryNode& node, DirectoryRenderer& renderer, bool lit)
+{
     return Paint(node, renderer, node.SweepAngle(), node.StartAngle(), node.Step(), node.Size(), lit);
 }
 
-int RadialLayout::FindByPolar(DirectoryNode& node, double radius, double angle, DirectoryNode** found) {
+int RadialLayout::FindByPolar(DirectoryNode& node, double radius, double angle, DirectoryNode** found)
+{
     if ((angle < node.StartAngle()) || (angle > node.StartAngle() + node.SweepAngle())) {
         return -1;
     }
@@ -64,7 +67,8 @@ int RadialLayout::FindByPolar(DirectoryNode& node, double radius, double angle, 
     return -2;
 }
 
-void RadialLayout::GetRangeFromStep(int step, double& startRadius, double& radius) {
+void RadialLayout::GetRangeFromStep(int step, double& startRadius, double& radius)
+{
     startRadius = 0.0;
     radius = 0.0;
     for (int j = 1; j < step; j++) {

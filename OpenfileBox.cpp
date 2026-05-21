@@ -2,7 +2,8 @@
 
 #include "OpenfileBox.h"
 
-CBrowseForFolder::CBrowseForFolder(const HWND hParent, const LPITEMIDLIST pidl, const char* strTitle) {
+CBrowseForFolder::CBrowseForFolder(const HWND hParent, const LPITEMIDLIST pidl, const char* strTitle)
+{
     m_hwnd = NULL;
     SetOwner(hParent);
     SetRoot(pidl);
@@ -12,7 +13,8 @@ CBrowseForFolder::CBrowseForFolder(const HWND hParent, const LPITEMIDLIST pidl, 
     m_bi.pszDisplayName = m_szSelected;
 }
 
-void CBrowseForFolder::SetOwner(const HWND hwndOwner) {
+void CBrowseForFolder::SetOwner(const HWND hwndOwner)
+{
     if (m_hwnd != NULL) {
         return;
     }
@@ -20,7 +22,8 @@ void CBrowseForFolder::SetOwner(const HWND hwndOwner) {
     m_bi.hwndOwner = hwndOwner;
 }
 
-void CBrowseForFolder::SetRoot(const LPITEMIDLIST pidl) {
+void CBrowseForFolder::SetRoot(const LPITEMIDLIST pidl)
+{
     if (m_hwnd != NULL) {
         return;
     }
@@ -28,18 +31,21 @@ void CBrowseForFolder::SetRoot(const LPITEMIDLIST pidl) {
     m_bi.pidlRoot = pidl;
 }
 
-const char* CBrowseForFolder::GetTitle() const {
+const char* CBrowseForFolder::GetTitle() const
+{
     return m_bi.lpszTitle; // copied ???
 }
 
-void CBrowseForFolder::SetTitle(const char* strTitle) {
+void CBrowseForFolder::SetTitle(const char* strTitle)
+{
     if (m_hwnd != NULL) {
         return;
     }
     m_bi.lpszTitle = strTitle;
 }
 
-void CBrowseForFolder::SetFlags(const UINT ulFlags) {
+void CBrowseForFolder::SetFlags(const UINT ulFlags)
+{
     if (m_hwnd != NULL) {
         return;
     }
@@ -47,11 +53,13 @@ void CBrowseForFolder::SetFlags(const UINT ulFlags) {
     m_bi.ulFlags = ulFlags;
 }
 
-char* CBrowseForFolder::GetSelectedFolder() const {
+char* CBrowseForFolder::GetSelectedFolder() const
+{
     return (char*)m_szSelected;
 }
 
-bool CBrowseForFolder::SelectFolder() {
+bool CBrowseForFolder::SelectFolder()
+{
     bool bRet = false;
 
     LPITEMIDLIST pidl;
@@ -76,14 +84,17 @@ bool CBrowseForFolder::SelectFolder() {
     return bRet;
 }
 
-void CBrowseForFolder::OnInit() const {
+void CBrowseForFolder::OnInit() const
+{
 }
 
-void CBrowseForFolder::OnSelChanged(const LPITEMIDLIST pidl) const {
+void CBrowseForFolder::OnSelChanged(const LPITEMIDLIST pidl) const
+{
     (void)pidl;
 }
 
-void CBrowseForFolder::EnableOK(const bool bEnable) const {
+void CBrowseForFolder::EnableOK(const bool bEnable) const
+{
     if (m_hwnd == NULL) {
         return;
     }
@@ -91,7 +102,8 @@ void CBrowseForFolder::EnableOK(const bool bEnable) const {
     SendMessage(m_hwnd, BFFM_ENABLEOK, static_cast<WPARAM>(bEnable), NULL);
 }
 
-void CBrowseForFolder::SetSelection(const LPITEMIDLIST pidl) const {
+void CBrowseForFolder::SetSelection(const LPITEMIDLIST pidl) const
+{
     if (m_hwnd == NULL) {
         return;
     }
@@ -99,7 +111,8 @@ void CBrowseForFolder::SetSelection(const LPITEMIDLIST pidl) const {
     SendMessage(m_hwnd, BFFM_SETSELECTION, FALSE, reinterpret_cast<LPARAM>(pidl));
 }
 
-void CBrowseForFolder::SetSelection(const char* strPath) const {
+void CBrowseForFolder::SetSelection(const char* strPath) const
+{
     if (m_hwnd == NULL) {
         return;
     }
@@ -107,7 +120,8 @@ void CBrowseForFolder::SetSelection(const char* strPath) const {
     SendMessage(m_hwnd, BFFM_SETSELECTION, TRUE, reinterpret_cast<LPARAM>(strPath));
 }
 
-void CBrowseForFolder::SetStatusText(const char* strText) const {
+void CBrowseForFolder::SetStatusText(const char* strText) const
+{
     if (m_hwnd == NULL) {
         return;
     }
@@ -115,7 +129,8 @@ void CBrowseForFolder::SetStatusText(const char* strText) const {
     SendMessage(m_hwnd, BFFM_SETSTATUSTEXT, NULL, reinterpret_cast<LPARAM>(strText));
 }
 
-int __stdcall CBrowseForFolder::BrowseCallbackProc(HWND hwnd, UINT uMsg, LPARAM lParam, LPARAM lpData) {
+int __stdcall CBrowseForFolder::BrowseCallbackProc(HWND hwnd, UINT uMsg, LPARAM lParam, LPARAM lpData)
+{
     CBrowseForFolder* pbff = reinterpret_cast<CBrowseForFolder*>(lpData);
     pbff->m_hwnd = hwnd;
     if (uMsg == BFFM_INITIALIZED) {

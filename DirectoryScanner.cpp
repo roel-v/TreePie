@@ -5,7 +5,8 @@
 #include <strsafe.h>
 
 namespace {
-bool IsScannableDirectory(const WIN32_FIND_DATA& findData) {
+bool IsScannableDirectory(const WIN32_FIND_DATA& findData)
+{
     if ((findData.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0) {
         return false;
     }
@@ -17,7 +18,8 @@ bool IsScannableDirectory(const WIN32_FIND_DATA& findData) {
     return nameLength > 0 && findData.cFileName[nameLength - 1] != '.';
 }
 
-INT64 FileSize(const WIN32_FIND_DATA& findData) {
+INT64 FileSize(const WIN32_FIND_DATA& findData)
+{
     const DWORD invalidSizeHigh = 0xCCCCCCCC;
     if (findData.nFileSizeHigh == invalidSizeHigh) {
         return 0;
@@ -27,7 +29,8 @@ INT64 FileSize(const WIN32_FIND_DATA& findData) {
 }
 } // namespace
 
-INT64 DirectoryScanner::Scan(DirectoryNode& node, LPCSTR path, LPCSTR displayName) {
+INT64 DirectoryScanner::Scan(DirectoryNode& node, LPCSTR path, LPCSTR displayName)
+{
     UNREFERENCED_PARAMETER(displayName);
 
     node.ClearChildren();

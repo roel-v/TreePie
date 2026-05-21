@@ -8,11 +8,13 @@ void RefreshDirectory(LPTSTR);
 void RefreshTree(LPTSTR);
 extern winmain gW;
 void WatchDirectory1(LPTSTR lpDir);
-unsigned long __stdcall Threadwatch(LPVOID lpParam) {
+unsigned long __stdcall Threadwatch(LPVOID lpParam)
+{
     WatchDirectory1((LPTSTR)lpParam);
     return 0;
 }
-void WatchDirectory1(LPTSTR lpDir) {
+void WatchDirectory1(LPTSTR lpDir)
+{
     DWORD dwWaitStatus;
     HANDLE dwChangeHandles[2];
     TCHAR lpDrive[4];
@@ -83,10 +85,12 @@ void WatchDirectory1(LPTSTR lpDir) {
     }
 }
 
-void RefreshDirectory(LPTSTR lpDir) {
+void RefreshDirectory(LPTSTR lpDir)
+{
     SetWindowText(gW.hWnd, lpDir);
 }
 
-void RefreshTree(LPTSTR lpDrive) {
+void RefreshTree(LPTSTR lpDrive)
+{
     SetWindowText(gW.hWnd, lpDrive);
 }
