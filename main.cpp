@@ -75,6 +75,11 @@ winmain gW;
 
 GLuint base;
 
+const double SPLASH_CENTER_X = 14.3851289749145;
+const double SPLASH_CENTER_Y = -0.5;
+const double SPLASH_CENTER_Z = 2.91845142841339;
+const GLfloat SPLASH_ROTATION_DEGREES = -45.0f;
+
 // NEHE :D
 GLvoid BuildFont(GLvoid) // Build Our Bitmap Font
 {
@@ -281,11 +286,13 @@ void manage_WM_LBUTTONDOWN(HWND hWnd, WPARAM wParam, LPARAM lParam) {
 void startup() {
     glClearColor(0.4f, 0.4f, 0.9f, 0.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    glMatrixMode(GL_MODELVIEW);
+    glLoadIdentity();
     glPushMatrix();
     glPushMatrix();
     glScalef(0.09f, 0.09f, 0.09f);
-    glRotatef(-45.0f + static_cast<GLfloat>(rand() % 20), 1.0f, 0.1f, 0.1f);
-    glTranslated(-7.0, 0.0, -2.0);
+    glRotatef(SPLASH_ROTATION_DEGREES, 1.0f, 0.1f, 0.1f);
+    glTranslated(-SPLASH_CENTER_X, -SPLASH_CENTER_Y, -SPLASH_CENTER_Z);
 
     DrawSplash();
     glPopMatrix();
@@ -359,7 +366,12 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
         break;
 
     case WM_SIZE:
-        if (!gScanning) {
+        if (gScanning && !gbCreate) {
+            RECT rect;
+            GetClientRect(hWnd, &rect);
+            resize(0, 0, rect.right, rect.bottom);
+            startup();
+        } else if (!gScanning) {
             manage_WM_SIZE(hWnd, wParam, lParam);
         }
         break;
