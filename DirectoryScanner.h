@@ -4,8 +4,7 @@
 
 class DirectoryNode;
 
-class DirectoryScanner
-{
+class DirectoryScanner {
 public:
-	INT64 Scan(DirectoryNode& node, LPCSTR path, LPCSTR displayName);
+    INT64 Scan(DirectoryNode& node, LPCSTR path, LPCSTR displayName);
 };

@@ -1,159 +1,128 @@
-///http://www.codeguru.com/Cpp/COM-Tech/shell/print.php/c1325/
-//////////////////////////////////////////////////////////////////////
-//
-// ShellBrowser.cpp: implementation of the CShellBrowser class.
-//
-
+/// http://www.codeguru.com/Cpp/COM-Tech/shell/print.php/c1325/
 
 #include "OpenfileBox.h"
 
-//////////////////////////////////////////////////////////////////////
-//
-// Construction/Destruction
-//
-
-
-
-CBrowseForFolder::CBrowseForFolder(const HWND hParent, const LPITEMIDLIST pidl, const char* strTitle)
-{
-	m_hwnd = NULL;
-	SetOwner(hParent);
-	SetRoot(pidl);
-	SetTitle(strTitle);
-	m_bi.lpfn = BrowseCallbackProc;
-	m_bi.lParam = reinterpret_cast<LPARAM>(this);
-	m_bi.pszDisplayName = m_szSelected;
+CBrowseForFolder::CBrowseForFolder(const HWND hParent, const LPITEMIDLIST pidl, const char* strTitle) {
+    m_hwnd = NULL;
+    SetOwner(hParent);
+    SetRoot(pidl);
+    SetTitle(strTitle);
+    m_bi.lpfn = BrowseCallbackProc;
+    m_bi.lParam = reinterpret_cast<LPARAM>(this);
+    m_bi.pszDisplayName = m_szSelected;
 }
 
+void CBrowseForFolder::SetOwner(const HWND hwndOwner) {
+    if (m_hwnd != NULL) {
+        return;
+    }
 
-//////////////////////////////////////////////////////////////////////
-//
-// Implementation
-//
-
-void CBrowseForFolder::SetOwner(const HWND hwndOwner)
-{
-	if (m_hwnd != NULL)
-		return;
-
-	m_bi.hwndOwner = hwndOwner;
+    m_bi.hwndOwner = hwndOwner;
 }
 
-void CBrowseForFolder::SetRoot(const LPITEMIDLIST pidl)
-{
-	if (m_hwnd != NULL)
-		return;
+void CBrowseForFolder::SetRoot(const LPITEMIDLIST pidl) {
+    if (m_hwnd != NULL) {
+        return;
+    }
 
-	m_bi.pidlRoot = pidl;
+    m_bi.pidlRoot = pidl;
 }
 
-const char* CBrowseForFolder::GetTitle() const
-{
-	return   m_bi.lpszTitle; //copied ???
+const char* CBrowseForFolder::GetTitle() const {
+    return m_bi.lpszTitle; // copied ???
 }
 
-void CBrowseForFolder::SetTitle(const char* strTitle)
-{
-	if (m_hwnd != NULL)
-		return;
-	m_bi.lpszTitle = strTitle;
+void CBrowseForFolder::SetTitle(const char* strTitle) {
+    if (m_hwnd != NULL) {
+        return;
+    }
+    m_bi.lpszTitle = strTitle;
 }
 
+void CBrowseForFolder::SetFlags(const UINT ulFlags) {
+    if (m_hwnd != NULL) {
+        return;
+    }
 
-void CBrowseForFolder::SetFlags(const UINT ulFlags)
-{
-	if (m_hwnd != NULL)
-		return;
-
-	m_bi.ulFlags = ulFlags;
+    m_bi.ulFlags = ulFlags;
 }
 
-char* CBrowseForFolder::GetSelectedFolder() const
-{
-	return (char *)m_szSelected;
+char* CBrowseForFolder::GetSelectedFolder() const {
+    return (char*)m_szSelected;
 }
 
+bool CBrowseForFolder::SelectFolder() {
+    bool bRet = false;
 
+    LPITEMIDLIST pidl;
+    if ((pidl = ::SHBrowseForFolder(&m_bi)) != NULL) {
 
-bool CBrowseForFolder::SelectFolder()
-{
-	bool bRet = false;
+        if (SUCCEEDED(::SHGetPathFromIDList(pidl, m_szSelected))) {
+            bRet = true;
+            m_strPath = m_szSelected;
+        }
 
-	LPITEMIDLIST pidl;
-	if ((pidl = ::SHBrowseForFolder(&m_bi)) != NULL)
-	{
+        LPMALLOC pMalloc;
+        // Retrieve a pointer to the shell's IMalloc interface
+        if (SUCCEEDED(SHGetMalloc(&pMalloc))) {
+            // free the PIDL that SHBrowseForFolder returned to us.
+            pMalloc->Free(pidl);
+            // release the shell's IMalloc interface
+            (void)pMalloc->Release();
+        }
+    }
+    m_hwnd = NULL;
 
-		if (SUCCEEDED(::SHGetPathFromIDList(pidl, m_szSelected)))
-		{
-			bRet = true;
-			m_strPath = m_szSelected;
-		}
-
-		LPMALLOC pMalloc;
-		//Retrieve a pointer to the shell's IMalloc interface
-		if (SUCCEEDED(SHGetMalloc(&pMalloc)))
-		{
-			// free the PIDL that SHBrowseForFolder returned to us.
-			pMalloc->Free(pidl);
-			// release the shell's IMalloc interface
-			(void)pMalloc->Release();
-		}
-	}
-	m_hwnd = NULL;
-
-	return bRet;
+    return bRet;
 }
 
-void CBrowseForFolder::OnInit() const
-{
-
+void CBrowseForFolder::OnInit() const {
 }
 
-void CBrowseForFolder::OnSelChanged(const LPITEMIDLIST pidl) const
-{
-	(void)pidl;
+void CBrowseForFolder::OnSelChanged(const LPITEMIDLIST pidl) const {
+    (void)pidl;
 }
 
-void CBrowseForFolder::EnableOK(const bool bEnable) const
-{
-	if (m_hwnd == NULL)
-		return;
+void CBrowseForFolder::EnableOK(const bool bEnable) const {
+    if (m_hwnd == NULL) {
+        return;
+    }
 
-	SendMessage(m_hwnd, BFFM_ENABLEOK, static_cast<WPARAM>(bEnable), NULL);
+    SendMessage(m_hwnd, BFFM_ENABLEOK, static_cast<WPARAM>(bEnable), NULL);
 }
 
-void CBrowseForFolder::SetSelection(const LPITEMIDLIST pidl) const
-{
-	if (m_hwnd == NULL)
-		return;
+void CBrowseForFolder::SetSelection(const LPITEMIDLIST pidl) const {
+    if (m_hwnd == NULL) {
+        return;
+    }
 
-	SendMessage(m_hwnd, BFFM_SETSELECTION, FALSE, reinterpret_cast<LPARAM>(pidl));
+    SendMessage(m_hwnd, BFFM_SETSELECTION, FALSE, reinterpret_cast<LPARAM>(pidl));
 }
 
-void CBrowseForFolder::SetSelection(const char* strPath) const
-{
-	if (m_hwnd == NULL)
-		return;
+void CBrowseForFolder::SetSelection(const char* strPath) const {
+    if (m_hwnd == NULL) {
+        return;
+    }
 
-	SendMessage(m_hwnd, BFFM_SETSELECTION, TRUE, reinterpret_cast<LPARAM>(strPath));
+    SendMessage(m_hwnd, BFFM_SETSELECTION, TRUE, reinterpret_cast<LPARAM>(strPath));
 }
 
-void CBrowseForFolder::SetStatusText(const char* strText) const
-{
-	if (m_hwnd == NULL)
-		return;
+void CBrowseForFolder::SetStatusText(const char* strText) const {
+    if (m_hwnd == NULL) {
+        return;
+    }
 
-	SendMessage(m_hwnd, BFFM_SETSTATUSTEXT, NULL, reinterpret_cast<LPARAM>(strText));
+    SendMessage(m_hwnd, BFFM_SETSTATUSTEXT, NULL, reinterpret_cast<LPARAM>(strText));
 }
 
-int __stdcall CBrowseForFolder::BrowseCallbackProc(HWND hwnd, UINT uMsg, LPARAM lParam, LPARAM lpData)
-{
-	CBrowseForFolder* pbff = reinterpret_cast<CBrowseForFolder*>(lpData);
-	pbff->m_hwnd = hwnd;
-	if (uMsg == BFFM_INITIALIZED)
-		pbff->OnInit();
-	else if (uMsg == BFFM_SELCHANGED)
-		pbff->OnSelChanged((struct _ITEMIDLIST *const)lParam);
+int __stdcall CBrowseForFolder::BrowseCallbackProc(HWND hwnd, UINT uMsg, LPARAM lParam, LPARAM lpData) {
+    CBrowseForFolder* pbff = reinterpret_cast<CBrowseForFolder*>(lpData);
+    pbff->m_hwnd = hwnd;
+    if (uMsg == BFFM_INITIALIZED) {
+        pbff->OnInit();
+    } else if (uMsg == BFFM_SELCHANGED) {
+        pbff->OnSelChanged((struct _ITEMIDLIST* const)lParam);
+    }
 
-	return 0;
+    return 0;
 }

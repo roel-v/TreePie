@@ -10,177 +10,149 @@
 
 extern winmain gW;
 
-namespace
-{
-	const int kPaletteLength = 28;
-	int currentColor[3];
-	const int palette[] =
-	{
-		229,236,255,
-		255,229,249,
-		229,249,255,
-		168,191,255,
-		107,147,255,
-		255,229,236,
-		229,255,248,
-		255,216,107,
-		255,232,168,
-		255,235,229,
-		229,255,235,
-		236,255,229,
-		249,255,229,
-		255,248,229,
-		229,236,255,
-		255,229,249,
-		229,249,255,
-		168,191,255,
-		107,147,255,
-		255,229,236,
-		229,255,248,
-		255,216,111,
-		255,232,158,
-		255,235,221,
-		229,255,234,
-		236,255,220,
-		249,255,229,
-		255,248,228
-	};
+namespace {
+const int kPaletteLength = 28;
+int currentColor[3];
+const int palette[] = {229, 236, 255, 255, 229, 249, 229, 249, 255, 168, 191, 255, 107, 147, 255, 255, 229,
+                       236, 229, 255, 248, 255, 216, 107, 255, 232, 168, 255, 235, 229, 229, 255, 235, 236,
+                       255, 229, 249, 255, 229, 255, 248, 229, 229, 236, 255, 255, 229, 249, 229, 249, 255,
+                       168, 191, 255, 107, 147, 255, 255, 229, 236, 229, 255, 248, 255, 216, 111, 255, 232,
+                       158, 255, 235, 221, 229, 255, 234, 236, 255, 220, 249, 255, 229, 255, 248, 228};
 
-	void GetColor(const DirectoryNode& node, bool lit, int& r, int& g, int& b)
-	{
-		r = 250;
-		g = 250;
-		b = 250;
+void GetColor(const DirectoryNode& node, bool lit, int& r, int& g, int& b) {
+    r = 250;
+    g = 250;
+    b = 250;
 
-		int pos = static_cast<int>(node.StartAngle() / 360.0 * kPaletteLength);
-		if (pos < 0)
-			pos = 0;
-		if (pos >= kPaletteLength)
-			pos = kPaletteLength - 1;
+    int pos = static_cast<int>(node.StartAngle() / 360.0 * kPaletteLength);
+    if (pos < 0) {
+        pos = 0;
+    }
+    if (pos >= kPaletteLength) {
+        pos = kPaletteLength - 1;
+    }
 
-		if (node.Step() == 2)
-		{
-			r = static_cast<int>(palette[pos * 3] * 0.9);
-			g = static_cast<int>(palette[pos * 3 + 1] * 0.9);
-			b = static_cast<int>(palette[pos * 3 + 2] * 0.9);
-			currentColor[0] = static_cast<int>(r * 1.01);
-			currentColor[1] = static_cast<int>(g * 1.01);
-			currentColor[2] = static_cast<int>(b * 1.01);
-		}
-		else if (node.Step() > 2)
-		{
-			r = currentColor[0];
-			g = currentColor[1];
-			b = currentColor[2];
-		}
+    if (node.Step() == 2) {
+        r = static_cast<int>(palette[pos * 3] * 0.9);
+        g = static_cast<int>(palette[pos * 3 + 1] * 0.9);
+        b = static_cast<int>(palette[pos * 3 + 2] * 0.9);
+        currentColor[0] = static_cast<int>(r * 1.01);
+        currentColor[1] = static_cast<int>(g * 1.01);
+        currentColor[2] = static_cast<int>(b * 1.01);
+    } else if (node.Step() > 2) {
+        r = currentColor[0];
+        g = currentColor[1];
+        b = currentColor[2];
+    }
 
-		if (lit)
-		{
-			r = 10;
-			g = 248;
-			b = 10;
-		}
-	}
+    if (lit) {
+        r = 10;
+        g = 248;
+        b = 10;
+    }
+}
+} // namespace
+
+void OpenGLRadialRenderer::StatusMessage(DirectoryNode& node, const char* message, const char* centerMessage) {
+    glColor3ub(155, 67, 120);
+
+    glMatrixMode(GL_PROJECTION);
+    glPushMatrix();
+    glLoadIdentity();
+
+    RECT rect;
+    GetClientRect(gW.hWnd, &rect);
+    glOrtho(rect.left, rect.right, rect.top, rect.bottom, -1, 1);
+
+    glMatrixMode(GL_MODELVIEW);
+    glPushMatrix();
+    glLoadIdentity();
+
+    glRasterPos2f(5.0f, rect.bottom - 20.0f);
+    if (node.Size() > 1073741824) {
+        glPrint("%lld GB  ", static_cast<long long>(node.Size() / 1073741824));
+    } else {
+        glPrint("%lld MB  ", static_cast<long long>(node.Size() / 1048576));
+    }
+    glPrint("(%lld KB  )", static_cast<long long>(node.Size() / 1024));
+
+    glRasterPos2f(rect.right / 2.0f, rect.bottom - 20.0f);
+    glPrint(message);
+
+    glColor3ub(55, 67, 120);
+
+    glRasterPos2f(5.0f, rect.bottom - 40.0f);
+
+    glPrint("directory :");
+    glPrint(node.GetName());
+
+    glRasterPos2f(10, 20);
+    glPrint("rightclick explore | doubleclick expand | F5 full rescan");
+
+    glColor3ub(55, 67, 125);
+    glTranslated(0.0, 0.0, 1.0);
+    glRasterPos2f(rect.right / 2.0f - 5.0f, rect.bottom / 2.0f - 5.0f);
+    glPrint(centerMessage);
+
+    glPopMatrix();
+
+    glMatrixMode(GL_PROJECTION);
+    glPopMatrix();
+    glMatrixMode(GL_MODELVIEW);
 }
 
-void OpenGLRadialRenderer::StatusMessage(DirectoryNode& node, const char* message, const char* centerMessage)
-{
-	glColor3ub(155, 67, 120);
+void OpenGLRadialRenderer::DrawSector(DirectoryNode& node, double startAngle, double sweepAngle, double startRadius,
+                                      double radius, bool lit) {
+    GLUquadricObj* quadObj = gluNewQuadric();
+    if (!quadObj) {
+        return;
+    }
 
-	glMatrixMode(GL_PROJECTION);
-	glPushMatrix();
-	glLoadIdentity();
+    glPushMatrix();
+    GLint slices = static_cast<GLint>(sweepAngle / 3.0);
+    slices = (slices > 1 ? slices : 2);
 
-	RECT rect;
-	GetClientRect(gW.hWnd, &rect);
-	glOrtho(rect.left, rect.right, rect.top, rect.bottom, -1, 1);
+    int r;
+    int g;
+    int b;
+    GetColor(node, lit, r, g, b);
 
-	glMatrixMode(GL_MODELVIEW);
-	glPushMatrix();
-	glLoadIdentity();
+    gluQuadricDrawStyle(quadObj, GLU_SILHOUETTE);
+    int redComponent = static_cast<int>(10 - (time(0) - node.ActivityTime()));
+    if (redComponent <= 0) {
+        redComponent = 0;
+    } else {
+        redComponent = redComponent * 5;
+    }
 
-	glRasterPos2f(5.0f, rect.bottom - 20.0f);
-	if (node.Size() > 1073741824)
-		glPrint("%lld GB  ", static_cast<long long>(node.Size() / 1073741824));
-	else
-		glPrint("%lld MB  ", static_cast<long long>(node.Size() / 1048576));
-	glPrint("(%lld KB  )", static_cast<long long>(node.Size() / 1024));
+    if (lit) {
+        glColor3ub(180, 180, 180);
+    } else {
+        glColor3d(r * 0.55, r * 0.55, r * 0.55);
+    }
 
-	glRasterPos2f(rect.right / 2.0f, rect.bottom - 20.0f);
-	glPrint(message);
+    gluPartialDisk(quadObj, startRadius, radius, slices, 1, startAngle, sweepAngle);
 
-	glColor3ub(55, 67, 120);
+    if (lit) {
+        glColor3ub(static_cast<GLubyte>(148 + redComponent), 169, 201);
+    } else {
+        glColor3ub(255, static_cast<GLubyte>(255 - redComponent), static_cast<GLubyte>(255 - redComponent));
+    }
 
-	glRasterPos2f(5.0f, rect.bottom - 40.0f);
+    gluQuadricDrawStyle(quadObj, GLU_FILL);
+    gluQuadricNormals(quadObj, GLU_NONE);
 
-	glPrint("directory :");
-	glPrint(node.GetName());
+    glColor3ub(static_cast<GLubyte>(r), static_cast<GLubyte>(g - redComponent), static_cast<GLubyte>(b - redComponent));
 
-	glRasterPos2f(10, 20);
-	glPrint("rightclick explore | doubleclick expand | F5 full rescan");
+    gluPartialDisk(quadObj, startRadius, radius, slices, 1, startAngle, sweepAngle);
 
-	glColor3ub(55, 67, 125);
-	glTranslated(0.0, 0.0, 1.0);
-	glRasterPos2f(rect.right / 2.0f - 5.0f, rect.bottom / 2.0f - 5.0f);
-	glPrint(centerMessage);
-
-	glPopMatrix();
-
-	glMatrixMode(GL_PROJECTION);
-	glPopMatrix();
-	glMatrixMode(GL_MODELVIEW);
+    glPopMatrix();
+    gluDeleteQuadric(quadObj);
 }
 
-void OpenGLRadialRenderer::DrawSector(DirectoryNode& node, double startAngle, double sweepAngle,
-	double startRadius, double radius, bool lit)
-{
-	GLUquadricObj* quadObj = gluNewQuadric();
-	if (!quadObj)
-		return;
-
-	glPushMatrix();
-	GLint slices = static_cast<GLint>(sweepAngle / 3.0);
-	slices = (slices > 1 ? slices : 2);
-
-	int r;
-	int g;
-	int b;
-	GetColor(node, lit, r, g, b);
-
-	gluQuadricDrawStyle(quadObj, GLU_SILHOUETTE);
-	int redComponent = static_cast<int>(10 - (time(0) - node.ActivityTime()));
-	if (redComponent <= 0)
-		redComponent = 0;
-	else
-		redComponent = redComponent * 5;
-
-	if (lit)
-		glColor3ub(180, 180, 180);
-	else
-		glColor3d(r * 0.55, r * 0.55, r * 0.55);
-
-	gluPartialDisk(quadObj, startRadius, radius, slices, 1, startAngle, sweepAngle);
-
-	if (lit)
-		glColor3ub(static_cast<GLubyte>(148 + redComponent), 169, 201);
-	else
-		glColor3ub(255, static_cast<GLubyte>(255 - redComponent), static_cast<GLubyte>(255 - redComponent));
-
-	gluQuadricDrawStyle(quadObj, GLU_FILL);
-	gluQuadricNormals(quadObj, GLU_NONE);
-
-	glColor3ub(static_cast<GLubyte>(r), static_cast<GLubyte>(g - redComponent), static_cast<GLubyte>(b - redComponent));
-
-	gluPartialDisk(quadObj, startRadius, radius, slices, 1, startAngle, sweepAngle);
-
-	glPopMatrix();
-	gluDeleteQuadric(quadObj);
-}
-
-double OpenGLRadialRenderer::Repaint(DirectoryNode& node, bool lit)
-{
-	glPushMatrix();
-	const double paintedAngle = RadialLayout::Repaint(node, *this, lit);
-	glPopMatrix();
-	return paintedAngle;
+double OpenGLRadialRenderer::Repaint(DirectoryNode& node, bool lit) {
+    glPushMatrix();
+    const double paintedAngle = RadialLayout::Repaint(node, *this, lit);
+    glPopMatrix();
+    return paintedAngle;
 }
