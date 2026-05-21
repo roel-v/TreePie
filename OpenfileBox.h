@@ -2,26 +2,25 @@
 
 #pragma once
 
-#include <memory>
+#include <string>
 
 #include <shlobj.h>
 
 class CBrowseForFolder {
 public:
-    CBrowseForFolder(const HWND hParent, const LPITEMIDLIST pidl, const char* strTitle);
-    //	virtual ~CBrowseForFolder() = 0;
+    CBrowseForFolder(const HWND hParent, const LPITEMIDLIST pidl, const std::string& title);
     void SetOwner(const HWND hwndOwner);
     void SetRoot(const LPITEMIDLIST pidl);
-    const char* GetTitle() const;
-    void SetTitle(const char* strTitle);
+    const std::wstring& GetTitle() const;
+    void SetTitle(const std::string& title);
 
     UINT GetFlags() const;
     void SetFlags(const UINT ulFlags);
-    char* GetSelectedFolder() const;
+    const std::string& GetSelectedFolder() const;
 
     int GetImage() const;
     bool SelectFolder();
-    void SetSelection(const char* strPath) const;
+    void SetSelection(const std::string& path);
 
 protected:
     virtual void OnInit() const;
@@ -29,17 +28,16 @@ protected:
     void EnableOK(const bool bEnable) const;
     void SetSelection(const LPITEMIDLIST pidl) const;
 
-    void SetStatusText(const char* strText) const;
+    void SetStatusText(const std::string& text) const;
 
 private:
     static int __stdcall BrowseCallbackProc(HWND hwnd, UINT uMsg, LPARAM lParam, LPARAM lpData);
 
-    typedef std::auto_ptr<char> AUTO_STR;
-    AUTO_STR m_pchTitle;
-
-    BROWSEINFO m_bi;
-    char m_szSelected[MAX_PATH];
-    char* m_strPath;
+    BROWSEINFOW m_bi;
+    std::wstring title_;
+    std::wstring selection_;
+    std::string selectedFolder_;
+    wchar_t m_szSelected[MAX_PATH];
     HWND m_hwnd;
 };
 

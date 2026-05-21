@@ -43,11 +43,15 @@ and/or other materials provided with the distribution.
  OF SUCH DAMAGE.
 */
 
+#include <windows.h>
+
+#include <string>
+
 // WinMAin Class
 class winmain {
 public:
     HINSTANCE hInst;
-    char lpCmdLine[1024];
+    std::string commandLineUtf8;
     HWND hWnd;
     //	HWND hStatusWnd;
     HDC hDC;

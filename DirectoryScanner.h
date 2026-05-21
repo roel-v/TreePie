@@ -2,9 +2,11 @@
 
 #include <windows.h>
 
+#include <string>
+
 class DirectoryNode;
 
 class DirectoryScanner {
 public:
-    INT64 Scan(DirectoryNode& node, LPCSTR path, LPCSTR displayName);
+    INT64 Scan(DirectoryNode& node, const std::string& path, const std::string& displayName);
 };

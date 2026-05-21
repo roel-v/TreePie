@@ -2,6 +2,7 @@
 
 #include <windows.h>
 #include <stddef.h>
+#include <string>
 #include <time.h>
 
 class DirectoryNode {
@@ -19,9 +20,9 @@ public:
     size_t ChildCount() const;
     DirectoryNode* ChildAt(size_t index) const;
 
-    void SetName(LPCSTR name);
-    char* GetName();
+    void SetName(const std::string& name);
     const char* GetName() const;
+    const std::string& Name() const;
 
     void SetSize(INT64 size);
     INT64 Size() const;
@@ -38,7 +39,7 @@ private:
     DirectoryNode** children_;
     size_t childCount_;
     size_t childCapacity_;
-    char name_[512];
+    std::string name_;
     INT64 size_;
     double startAngle_;
     double sweepAngle_;

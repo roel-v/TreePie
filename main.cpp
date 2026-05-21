@@ -23,6 +23,7 @@ Copyright (c) 2001/2009, Marco Borgna (mailto:borgna.marco@gmail.com)
 #include "DirectoryScanner.h"
 #include "OpenGLRadialRenderer.h"
 #include "RadialLayout.h"
+#include "Utf8.h"
 #include "resource.h"
 #include "main.h"        // Classi di winmain
 #include "OpenfileBox.h" // Classi di winmain
@@ -31,7 +32,7 @@ bool DrawSplash();
 extern unsigned long __stdcall Threadwatch(LPVOID lpParam);
 
 /* Windows globals, defines, and prototypes */
-CHAR szAppName[] = "TreePie";
+WCHAR szAppName[] = L"TreePie";
 
 #define SWAPBUFFERS SwapBuffers(gW.hDC)
 #define BLACK_INDEX 0
@@ -56,7 +57,7 @@ GLvoid initializeGL();
 GLvoid drawScene(GLvoid);
 DWORD WINAPI createObjects(LPVOID);
 
-void mb_log(char*);
+void mb_log(const char*);
 
 DirectoryNode g_rootDirectory;
 DirectoryNode* g_foundDirectory = 0;
@@ -89,20 +90,20 @@ GLvoid BuildFont(GLvoid) // Build Our Bitmap Font
 
     base = glGenLists(96); // Storage For 96 Characters
 
-    font = CreateFont(-12,                         // Height Of Font
-                      0,                           // Width Of Font
-                      0,                           // Angle Of Escapement
-                      0,                           // Orientation Angle
-                      FW_BOLD,                     // Font Weight
-                      FALSE,                       // Italic
-                      FALSE,                       // Underline
-                      FALSE,                       // Strikeout
-                      ANSI_CHARSET,                // Character Set Identifier
-                      OUT_TT_PRECIS,               // Output Precision
-                      CLIP_DEFAULT_PRECIS,         // Clipping Precision
-                      ANTIALIASED_QUALITY,         // Output Quality
-                      FF_DONTCARE | DEFAULT_PITCH, // Family And Pitch
-                      "Arial");                    // Font Name
+    font = CreateFontW(-12,                         // Height Of Font
+                       0,                           // Width Of Font
+                       0,                           // Angle Of Escapement
+                       0,                           // Orientation Angle
+                       FW_BOLD,                     // Font Weight
+                       FALSE,                       // Italic
+                       FALSE,                       // Underline
+                       FALSE,                       // Strikeout
+                       ANSI_CHARSET,                // Character Set Identifier
+                       OUT_TT_PRECIS,               // Output Precision
+                       CLIP_DEFAULT_PRECIS,         // Clipping Precision
+                       ANTIALIASED_QUALITY,         // Output Quality
+                       FF_DONTCARE | DEFAULT_PITCH, // Family And Pitch
+                       L"Arial");                   // Font Name
 
     oldfont = (HFONT)SelectObject(gW.hDC, font); // Selects The Font We Want
     wglUseFontBitmaps(gW.hDC, 32, 96, base);     // Builds 96 Characters Starting At Character 32
@@ -117,8 +118,8 @@ GLvoid KillFont(GLvoid) // Delete The Font List
 
 HFONT CreateTreePieFont()
 {
-    return CreateFont(-12, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, ANSI_CHARSET, OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS,
-                      ANTIALIASED_QUALITY, FF_DONTCARE | DEFAULT_PITCH, "Arial");
+    return CreateFontW(-12, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, ANSI_CHARSET, OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS,
+                       ANTIALIASED_QUALITY, FF_DONTCARE | DEFAULT_PITCH, L"Arial");
 }
 
 int MeasureTextWidth(const char* text)
@@ -127,7 +128,8 @@ int MeasureTextWidth(const char* text)
     HFONT font = CreateTreePieFont();
     HFONT oldfont = (HFONT)SelectObject(gW.hDC, font);
 
-    GetTextExtentPoint32(gW.hDC, text, static_cast<int>(strlen(text)), &size);
+    const std::wstring wideText = U2W(text);
+    GetTextExtentPoint32W(gW.hDC, wideText.c_str(), static_cast<int>(wideText.size()), &size);
 
     SelectObject(gW.hDC, oldfont);
     DeleteObject(font);
@@ -149,25 +151,27 @@ GLfloat CenteredRasterX(const char* text)
 void glPrintCentered(float y, const char* text)
 {
     glRasterPos2f(CenteredRasterX(text), y);
-    glPrint(text);
+    glPrint("%s", text);
 }
 
-int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nCmdShow)
+int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR lpCmdLine, int nCmdShow)
 {
+    UNREFERENCED_PARAMETER(hPrevInstance);
+
     MSG msg;
-    WNDCLASS wndclass;
+    WNDCLASSW wndclass = {};
     HICON hLargeIcon;
     HICON hSmallIcon;
 
     gW.hInst = hInstance;
     hLargeIcon =
-        static_cast<HICON>(LoadImage(hInstance, MAKEINTRESOURCE(IDI_ICON1), IMAGE_ICON, GetSystemMetrics(SM_CXICON),
-                                     GetSystemMetrics(SM_CYICON), LR_DEFAULTCOLOR));
+        static_cast<HICON>(LoadImageW(hInstance, MAKEINTRESOURCEW(IDI_ICON1), IMAGE_ICON, GetSystemMetrics(SM_CXICON),
+                                      GetSystemMetrics(SM_CYICON), LR_DEFAULTCOLOR));
     hSmallIcon =
-        static_cast<HICON>(LoadImage(hInstance, MAKEINTRESOURCE(IDI_ICON1), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON),
-                                     GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR));
+        static_cast<HICON>(LoadImageW(hInstance, MAKEINTRESOURCEW(IDI_ICON1), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON),
+                                      GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR));
     if (!hLargeIcon) {
-        hLargeIcon = LoadIcon(hInstance, MAKEINTRESOURCE(IDI_ICON1));
+        hLargeIcon = LoadIconW(hInstance, MAKEINTRESOURCEW(IDI_ICON1));
     }
     if (!hSmallIcon) {
         hSmallIcon = hLargeIcon;
@@ -180,19 +184,19 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
     wndclass.cbWndExtra = 0;
     wndclass.hInstance = hInstance;
     wndclass.hIcon = hLargeIcon;
-    wndclass.hCursor = LoadCursor(NULL, IDC_ARROW);
+    wndclass.hCursor = LoadCursorW(NULL, IDC_ARROW);
     wndclass.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);
     wndclass.lpszMenuName = szAppName;
     wndclass.lpszClassName = szAppName;
 
-    if (!RegisterClass(&wndclass)) {
+    if (!RegisterClassW(&wndclass)) {
         return FALSE;
     }
 
     // creo la finestre
-    gW.hWnd = CreateWindow(szAppName, "TreePie - http://treepie.sf.net",
-                           WS_OVERLAPPEDWINDOW | WS_CLIPSIBLINGS | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT, WIDTH,
-                           HEIGHT, NULL, NULL, hInstance, NULL);
+    gW.hWnd = CreateWindowW(szAppName, L"TreePie - http://treepie.sf.net",
+                            WS_OVERLAPPEDWINDOW | WS_CLIPSIBLINGS | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT,
+                            WIDTH, HEIGHT, NULL, NULL, hInstance, NULL);
 
     // win ?
     if (!gW.hWnd) {
@@ -202,22 +206,20 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
     SendMessage(gW.hWnd, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(hLargeIcon));
     SendMessage(gW.hWnd, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(hSmallIcon));
 
-    if (strlen(lpCmdLine) > 0) // sandro manni fix
+    if (lpCmdLine && lpCmdLine[0] != L'\0') // sandro manni fix
     {
         // parametri
-        const size_t len = strlen(lpCmdLine);
-        if (len >= 2 && lpCmdLine[0] == '"' && lpCmdLine[len - 1] == '"') {
-            const size_t copyLen = (len - 1 < sizeof(gW.lpCmdLine)) ? len - 1 : sizeof(gW.lpCmdLine);
-            lstrcpyn(gW.lpCmdLine, &lpCmdLine[1], static_cast<int>(copyLen));
-        } else {
-            lstrcpyn(gW.lpCmdLine, lpCmdLine, static_cast<int>(sizeof(gW.lpCmdLine)));
+        std::wstring commandLine(lpCmdLine);
+        if (commandLine.size() >= 2 && commandLine.front() == L'"' && commandLine.back() == L'"') {
+            commandLine = commandLine.substr(1, commandLine.size() - 2);
         }
+        gW.commandLineUtf8 = W2U(commandLine);
     } else {
         CBrowseForFolder sb(gW.hWnd, 0, "TreePie.sf.net:\n Choose a folder or a drive to scan:");
         sb.SetFlags(BIF_RETURNONLYFSDIRS | BIF_STATUSTEXT);
-        sb.SetSelection((char*)NULL);
+        sb.SetSelection(std::string());
         if (sb.SelectFolder()) {
-            lstrcpy(gW.lpCmdLine, sb.GetSelectedFolder());
+            gW.commandLineUtf8 = sb.GetSelectedFolder();
         } else {
             PostQuitMessage(0);
         }
@@ -257,7 +259,7 @@ void manage_WM_CREATE(HWND hWnd)
     gW.hDC = GetDC(hWnd);
 
     if (!bSetupPixelFormat(gW.hDC)) {
-        MessageBox(NULL, "bSetupPixelFormat failed!", NULL, MB_OK);
+        MessageBoxW(NULL, L"bSetupPixelFormat failed!", NULL, MB_OK);
     }
     gW.hRC = wglCreateContext(gW.hDC);
     wglMakeCurrent(gW.hDC, gW.hRC);
@@ -345,10 +347,8 @@ void startup()
     glTranslated(0.0, 0.0, -0.1);
     glPrintCentered(1.2f, "working ");
 
-    if (strlen(gW.lpCmdLine) > 0) {
-        char sBuffer[1024];
-        lstrcpy(sBuffer, gW.lpCmdLine);
-        glPrintCentered(1.0f, sBuffer);
+    if (!gW.commandLineUtf8.empty()) {
+        glPrintCentered(1.0f, gW.commandLineUtf8.c_str());
     }
     glPopMatrix();
     glFlush();
@@ -386,7 +386,8 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 
         if (!gScanning) {
             if (g_foundDirectory) {
-                ShellExecute(hWnd, "explore", g_foundDirectory->GetName(), NULL, NULL, SW_SHOWNORMAL);
+                const std::wstring directory = U2W(g_foundDirectory->Name());
+                ShellExecuteW(hWnd, L"explore", directory.c_str(), NULL, NULL, SW_SHOWNORMAL);
             }
         }
         break;
@@ -542,12 +543,12 @@ BOOL bSetupPixelFormat(HDC hdc)
     pixelformat = ChoosePixelFormat(hdc, ppfd);
 
     if ((pixelformat = ChoosePixelFormat(hdc, ppfd)) == 0) {
-        MessageBox(NULL, "ChoosePixelFormat failed", "Error", MB_OK);
+        MessageBoxW(NULL, L"ChoosePixelFormat failed", L"Error", MB_OK);
         return FALSE;
     }
 
     if (SetPixelFormat(hdc, pixelformat, ppfd) == FALSE) {
-        MessageBox(NULL, "SetPixelFormat failed", "Error", MB_OK);
+        MessageBoxW(NULL, L"SetPixelFormat failed", L"Error", MB_OK);
         return FALSE;
     }
 
@@ -588,13 +589,13 @@ DWORD WINAPI createObjects(LPVOID lpParam)
 {
     gScanning = true;
     g_currentDirectory = &g_rootDirectory;
-    if (lstrlen(gW.lpCmdLine) > 0) {
-        char sBuffer[1024];
+    if (!gW.commandLineUtf8.empty()) {
+        std::string path = gW.commandLineUtf8;
+        if (path.back() != '\\' && path.back() != '/') {
+            path += "\\";
+        }
 
-        lstrcpy(sBuffer, gW.lpCmdLine);
-        lstrcat(sBuffer, "\\");
-
-        g_directoryScanner.Scan(*g_currentDirectory, sBuffer, gW.lpCmdLine);
+        g_directoryScanner.Scan(*g_currentDirectory, path, gW.commandLineUtf8);
     } else {
         g_directoryScanner.Scan(*g_currentDirectory, "c:\\", "c:");
     }
@@ -639,20 +640,18 @@ GLvoid drawScene(GLvoid)
 
         g_radialRenderer.Repaint(*g_foundDirectory, true);
 
-        char sbuffer[2040];
-        snprintf(sbuffer, sizeof(sbuffer), "current root: '%s'", g_currentDirectory->GetName());
+        const std::string status = "current root: '" + g_currentDirectory->Name() + "'";
 
         if (g_currentDirectory != &g_rootDirectory) {
-            g_radialRenderer.StatusMessage(*g_foundDirectory, sbuffer, "UP");
+            g_radialRenderer.StatusMessage(*g_foundDirectory, status.c_str(), "UP");
         } else {
-            g_radialRenderer.StatusMessage(*g_foundDirectory, sbuffer, " ");
+            g_radialRenderer.StatusMessage(*g_foundDirectory, status.c_str(), " ");
         }
     } else {
 
-        char sbuffer[2040];
-        snprintf(sbuffer, sizeof(sbuffer), "current root: '%s'", g_currentDirectory->GetName());
+        const std::string status = "current root: '" + g_currentDirectory->Name() + "'";
 
-        g_radialRenderer.StatusMessage(*g_currentDirectory, sbuffer, " ");
+        g_radialRenderer.StatusMessage(*g_currentDirectory, status.c_str(), " ");
     }
 
     SWAPBUFFERS;
@@ -680,7 +679,7 @@ GLvoid glPrint(const char* fmt, ...) // Custom GL "Print" Routine
 // DEBUG FUNCTIONS
 // ---------------
 
-void mb_log(char* sL)
+void mb_log(const char* sL)
 {
     /*
     FILE *f;

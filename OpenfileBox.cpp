@@ -2,12 +2,15 @@
 
 #include "OpenfileBox.h"
 
-CBrowseForFolder::CBrowseForFolder(const HWND hParent, const LPITEMIDLIST pidl, const char* strTitle)
+#include "Utf8.h"
+
+CBrowseForFolder::CBrowseForFolder(const HWND hParent, const LPITEMIDLIST pidl, const std::string& title)
+    : m_bi(), m_hwnd(NULL)
 {
-    m_hwnd = NULL;
+    m_szSelected[0] = L'\0';
     SetOwner(hParent);
     SetRoot(pidl);
-    SetTitle(strTitle);
+    SetTitle(title);
     m_bi.lpfn = BrowseCallbackProc;
     m_bi.lParam = reinterpret_cast<LPARAM>(this);
     m_bi.pszDisplayName = m_szSelected;
@@ -31,17 +34,18 @@ void CBrowseForFolder::SetRoot(const LPITEMIDLIST pidl)
     m_bi.pidlRoot = pidl;
 }
 
-const char* CBrowseForFolder::GetTitle() const
+const std::wstring& CBrowseForFolder::GetTitle() const
 {
-    return m_bi.lpszTitle; // copied ???
+    return title_;
 }
 
-void CBrowseForFolder::SetTitle(const char* strTitle)
+void CBrowseForFolder::SetTitle(const std::string& title)
 {
     if (m_hwnd != NULL) {
         return;
     }
-    m_bi.lpszTitle = strTitle;
+    title_ = U2W(title);
+    m_bi.lpszTitle = title_.c_str();
 }
 
 void CBrowseForFolder::SetFlags(const UINT ulFlags)
@@ -53,9 +57,9 @@ void CBrowseForFolder::SetFlags(const UINT ulFlags)
     m_bi.ulFlags = ulFlags;
 }
 
-char* CBrowseForFolder::GetSelectedFolder() const
+const std::string& CBrowseForFolder::GetSelectedFolder() const
 {
-    return (char*)m_szSelected;
+    return selectedFolder_;
 }
 
 bool CBrowseForFolder::SelectFolder()
@@ -63,11 +67,11 @@ bool CBrowseForFolder::SelectFolder()
     bool bRet = false;
 
     LPITEMIDLIST pidl;
-    if ((pidl = ::SHBrowseForFolder(&m_bi)) != NULL) {
+    if ((pidl = ::SHBrowseForFolderW(&m_bi)) != NULL) {
 
-        if (SUCCEEDED(::SHGetPathFromIDList(pidl, m_szSelected))) {
+        if (SUCCEEDED(::SHGetPathFromIDListW(pidl, m_szSelected))) {
             bRet = true;
-            m_strPath = m_szSelected;
+            selectedFolder_ = W2U(m_szSelected);
         }
 
         LPMALLOC pMalloc;
@@ -111,22 +115,25 @@ void CBrowseForFolder::SetSelection(const LPITEMIDLIST pidl) const
     SendMessage(m_hwnd, BFFM_SETSELECTION, FALSE, reinterpret_cast<LPARAM>(pidl));
 }
 
-void CBrowseForFolder::SetSelection(const char* strPath) const
+void CBrowseForFolder::SetSelection(const std::string& path)
 {
     if (m_hwnd == NULL) {
+        selection_ = U2W(path);
         return;
     }
 
-    SendMessage(m_hwnd, BFFM_SETSELECTION, TRUE, reinterpret_cast<LPARAM>(strPath));
+    selection_ = U2W(path);
+    SendMessageW(m_hwnd, BFFM_SETSELECTION, TRUE, reinterpret_cast<LPARAM>(selection_.c_str()));
 }
 
-void CBrowseForFolder::SetStatusText(const char* strText) const
+void CBrowseForFolder::SetStatusText(const std::string& text) const
 {
     if (m_hwnd == NULL) {
         return;
     }
 
-    SendMessage(m_hwnd, BFFM_SETSTATUSTEXT, NULL, reinterpret_cast<LPARAM>(strText));
+    const std::wstring textWide = U2W(text);
+    SendMessageW(m_hwnd, BFFM_SETSTATUSTEXT, NULL, reinterpret_cast<LPARAM>(textWide.c_str()));
 }
 
 int __stdcall CBrowseForFolder::BrowseCallbackProc(HWND hwnd, UINT uMsg, LPARAM lParam, LPARAM lpData)

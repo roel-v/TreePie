@@ -79,14 +79,14 @@ void OpenGLRadialRenderer::StatusMessage(DirectoryNode& node, const char* messag
     glPrint("(%lld KB  )", static_cast<long long>(node.Size() / 1024));
 
     glRasterPos2f(rect.right / 2.0f, rect.bottom - 20.0f);
-    glPrint(message);
+    glPrint("%s", message);
 
     glColor3ub(55, 67, 120);
 
     glRasterPos2f(5.0f, rect.bottom - 40.0f);
 
     glPrint("directory :");
-    glPrint(node.GetName());
+    glPrint("%s", node.GetName());
 
     glRasterPos2f(10, 20);
     glPrint("rightclick explore | doubleclick expand | F5 full rescan");
@@ -94,7 +94,7 @@ void OpenGLRadialRenderer::StatusMessage(DirectoryNode& node, const char* messag
     glColor3ub(55, 67, 125);
     glTranslated(0.0, 0.0, 1.0);
     glRasterPos2f(rect.right / 2.0f - 5.0f, rect.bottom / 2.0f - 5.0f);
-    glPrint(centerMessage);
+    glPrint("%s", centerMessage);
 
     glPopMatrix();
 

@@ -6,7 +6,6 @@ DirectoryNode::DirectoryNode()
     : children_(0), childCount_(0), childCapacity_(0), size_(0), startAngle_(0.0), sweepAngle_(360.0), step_(1),
       activityTime_(0)
 {
-    name_[0] = '\0';
 }
 
 DirectoryNode::~DirectoryNode()
@@ -78,17 +77,17 @@ DirectoryNode* DirectoryNode::ChildAt(size_t index) const
     return children_[index];
 }
 
-void DirectoryNode::SetName(LPCSTR name)
+void DirectoryNode::SetName(const std::string& name)
 {
-    lstrcpyn(name_, name ? name : "", ARRAYSIZE(name_));
-}
-
-char* DirectoryNode::GetName()
-{
-    return name_;
+    name_ = name;
 }
 
 const char* DirectoryNode::GetName() const
+{
+    return name_.c_str();
+}
+
+const std::string& DirectoryNode::Name() const
 {
     return name_;
 }

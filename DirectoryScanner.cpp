@@ -1,11 +1,12 @@
 #include "DirectoryScanner.h"
 
 #include "DirectoryNode.h"
+#include "Utf8.h"
 
-#include <strsafe.h>
+#include <string>
 
 namespace {
-bool IsScannableDirectory(const WIN32_FIND_DATA& findData)
+bool IsScannableDirectory(const WIN32_FIND_DATAW& findData)
 {
     if ((findData.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0) {
         return false;
@@ -14,11 +15,11 @@ bool IsScannableDirectory(const WIN32_FIND_DATA& findData)
         return false;
     }
 
-    const size_t nameLength = lstrlen(findData.cFileName);
-    return nameLength > 0 && findData.cFileName[nameLength - 1] != '.';
+    const size_t nameLength = wcslen(findData.cFileName);
+    return nameLength > 0 && findData.cFileName[nameLength - 1] != L'.';
 }
 
-INT64 FileSize(const WIN32_FIND_DATA& findData)
+INT64 FileSize(const WIN32_FIND_DATAW& findData)
 {
     const DWORD invalidSizeHigh = 0xCCCCCCCC;
     if (findData.nFileSizeHigh == invalidSizeHigh) {
@@ -29,23 +30,21 @@ INT64 FileSize(const WIN32_FIND_DATA& findData)
 }
 } // namespace
 
-INT64 DirectoryScanner::Scan(DirectoryNode& node, LPCSTR path, LPCSTR displayName)
+INT64 DirectoryScanner::Scan(DirectoryNode& node, const std::string& path, const std::string& displayName)
 {
     UNREFERENCED_PARAMETER(displayName);
 
     node.ClearChildren();
     node.SetName(path);
 
-    char searchPath[1024];
-    if (FAILED(StringCchCopy(searchPath, ARRAYSIZE(searchPath), path))) {
-        return 0;
-    }
-    if (FAILED(StringCchCat(searchPath, ARRAYSIZE(searchPath), "*.*"))) {
+    const std::wstring pathWide = U2W(path);
+    if (pathWide.empty()) {
         return 0;
     }
 
-    WIN32_FIND_DATA findData;
-    HANDLE first = FindFirstFile(searchPath, &findData);
+    const std::wstring searchPath = pathWide + L"*.*";
+    WIN32_FIND_DATAW findData;
+    HANDLE first = FindFirstFileW(searchPath.c_str(), &findData);
     if (first == INVALID_HANDLE_VALUE) {
         node.SetSize(0);
         return 0;
@@ -54,19 +53,16 @@ INT64 DirectoryScanner::Scan(DirectoryNode& node, LPCSTR path, LPCSTR displayNam
     INT64 size = 0;
     do {
         if (IsScannableDirectory(findData)) {
-            char childPath[1024];
-            if (SUCCEEDED(StringCchCopy(childPath, ARRAYSIZE(childPath), path)) &&
-                SUCCEEDED(StringCchCat(childPath, ARRAYSIZE(childPath), findData.cFileName)) &&
-                SUCCEEDED(StringCchCat(childPath, ARRAYSIZE(childPath), "\\"))) {
-                DirectoryNode* child = node.AddChild();
-                if (child) {
-                    size += Scan(*child, childPath, findData.cFileName);
-                }
+            const std::string childName = W2U(findData.cFileName);
+            const std::string childPath = path + childName + "\\";
+            DirectoryNode* child = node.AddChild();
+            if (child) {
+                size += Scan(*child, childPath, childName);
             }
         } else {
             size += FileSize(findData);
         }
-    } while (FindNextFile(first, &findData));
+    } while (FindNextFileW(first, &findData));
 
     FindClose(first);
     node.SetSize(size);
