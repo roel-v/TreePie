@@ -2,8 +2,10 @@
 
 #include <windows.h>
 #include <stddef.h>
+#include <memory>
 #include <string>
 #include <time.h>
+#include <vector>
 
 class DirectoryNode {
 public:
@@ -36,9 +38,7 @@ public:
     time_t ActivityTime() const;
 
 private:
-    DirectoryNode** children_;
-    size_t childCount_;
-    size_t childCapacity_;
+    std::vector<std::unique_ptr<DirectoryNode>> children_;
     std::string name_;
     INT64 size_;
     double startAngle_;
