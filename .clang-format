@@ -1,0 +1,10 @@
+BasedOnStyle: Microsoft
+AccessModifierOffset: -4
+BreakBeforeBraces: Attach
+ColumnLimit: 120
+IndentWidth: 4
+InsertBraces: true
+PointerAlignment: Left
+TabWidth: 4
+UseTab: Never
+SortIncludes: false
