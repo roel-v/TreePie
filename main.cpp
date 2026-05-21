@@ -27,6 +27,7 @@ Copyright (c) 2001/2009, Marco Borgna (mailto:borgna.marco@gmail.com)
 #include "DirectoryScanner.h"
 #include "OpenGLRadialRenderer.h"
 #include "RadialLayout.h"
+#include "resource.h"
 #include "main.h"		// Classi di winmain 
 #include "OpenfileBox.h"		// Classi di winmain
 
@@ -126,15 +127,26 @@ int WINAPI WinMain (HINSTANCE hInstance,
 { 
 	MSG        msg; 
 	WNDCLASS   wndclass; 
+	HICON      hLargeIcon;
+	HICON      hSmallIcon;
 
 	gW.hInst= hInstance;
+	hLargeIcon = static_cast<HICON>(LoadImage(hInstance, MAKEINTRESOURCE(IDI_ICON1),
+		IMAGE_ICON, GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), LR_DEFAULTCOLOR));
+	hSmallIcon = static_cast<HICON>(LoadImage(hInstance, MAKEINTRESOURCE(IDI_ICON1),
+		IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR));
+	if (!hLargeIcon)
+		hLargeIcon = LoadIcon(hInstance, MAKEINTRESOURCE(IDI_ICON1));
+	if (!hSmallIcon)
+		hSmallIcon = hLargeIcon;
+
 	/* Register the frame class */ 
 	wndclass.style         = CS_DBLCLKS; 
 	wndclass.lpfnWndProc   = MainWndProc; 
 	wndclass.cbClsExtra    = 0; 
 	wndclass.cbWndExtra    = 0; 
 	wndclass.hInstance     = hInstance; 
-	wndclass.hIcon         = LoadIcon (hInstance, szAppName); 
+	wndclass.hIcon         = hLargeIcon; 
 	wndclass.hCursor       = LoadCursor (NULL,IDC_ARROW); 
 	wndclass.hbrBackground = (HBRUSH)(COLOR_WINDOW+1); 
 	wndclass.lpszMenuName  = szAppName; 
@@ -159,6 +171,9 @@ int WINAPI WinMain (HINSTANCE hInstance,
 	// win ?
 	if (!gW.hWnd) 
 		return FALSE; 
+
+	SendMessage(gW.hWnd, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(hLargeIcon));
+	SendMessage(gW.hWnd, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(hSmallIcon));
 
 	if (strlen(lpCmdLine)>0) // sandro manni fix
 	{
