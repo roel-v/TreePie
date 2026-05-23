@@ -28,6 +28,10 @@ Copyright (c) 2001/2009, Marco Borgna (mailto:borgna.marco@gmail.com)
 #include "main.h"        // Classi di winmain
 #include "OpenfileBox.h" // Classi di winmain
 
+#include <boost/program_options.hpp>
+#include <filesystem>
+#include <vector>
+
 bool DrawSplash();
 extern unsigned long __stdcall Threadwatch(LPVOID lpParam);
 
@@ -58,6 +62,68 @@ GLvoid drawScene(GLvoid);
 DWORD WINAPI createObjects(LPVOID);
 
 void mb_log(const char*);
+
+namespace {
+std::wstring FirstDirectoryArgument()
+{
+    namespace po = boost::program_options;
+
+    int argumentCount = 0;
+    LPWSTR* arguments = CommandLineToArgvW(GetCommandLineW(), &argumentCount);
+    if (!arguments) {
+        return std::wstring();
+    }
+
+    std::vector<std::wstring> tokens;
+    tokens.reserve(argumentCount > 1 ? argumentCount - 1 : 0);
+    for (int index = 1; index < argumentCount; ++index) {
+        tokens.push_back(arguments[index]);
+    }
+
+    LocalFree(arguments);
+
+    po::options_description options("TreePie options");
+    options.add_options()("scan-root", po::wvalue<std::vector<std::wstring>>(), "directory to scan");
+
+    po::positional_options_description positional;
+    positional.add("scan-root", -1);
+
+    try {
+        po::variables_map parsed;
+        po::store(po::wcommand_line_parser(tokens).options(options).positional(positional).allow_unregistered().run(),
+                  parsed);
+        po::notify(parsed);
+
+        if (parsed.count("scan-root") == 0) {
+            return std::wstring();
+        }
+
+        const std::vector<std::wstring>& scanRoots = parsed["scan-root"].as<std::vector<std::wstring>>();
+        if (scanRoots.empty()) {
+            return std::wstring();
+        }
+
+        return scanRoots.front();
+    } catch (const po::error&) {
+        return std::wstring();
+    }
+}
+
+std::wstring AbsolutePath(const std::wstring& path)
+{
+    if (path.empty()) {
+        return std::wstring();
+    }
+
+    std::error_code error;
+    const std::filesystem::path absolutePath = std::filesystem::absolute(std::filesystem::path(path), error);
+    if (error) {
+        return path;
+    }
+
+    return absolutePath.wstring();
+}
+} // namespace
 
 DirectoryNode g_rootDirectory;
 DirectoryNode* g_foundDirectory = 0;
@@ -157,6 +223,7 @@ void glPrintCentered(float y, const char* text)
 int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR lpCmdLine, int nCmdShow)
 {
     UNREFERENCED_PARAMETER(hPrevInstance);
+    UNREFERENCED_PARAMETER(lpCmdLine);
 
     MSG msg;
     WNDCLASSW wndclass = {};
@@ -206,14 +273,9 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR lpCmdLin
     SendMessage(gW.hWnd, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(hLargeIcon));
     SendMessage(gW.hWnd, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(hSmallIcon));
 
-    if (lpCmdLine && lpCmdLine[0] != L'\0') // sandro manni fix
-    {
-        // parametri
-        std::wstring commandLine(lpCmdLine);
-        if (commandLine.size() >= 2 && commandLine.front() == L'"' && commandLine.back() == L'"') {
-            commandLine = commandLine.substr(1, commandLine.size() - 2);
-        }
-        gW.commandLine = commandLine;
+    const std::wstring directoryArgument = FirstDirectoryArgument();
+    if (!directoryArgument.empty()) {
+        gW.commandLine = AbsolutePath(directoryArgument);
     } else {
         CBrowseForFolder sb(gW.hWnd, 0, L"TreePie.sf.net:\n Choose a folder or a drive to scan:");
         sb.SetFlags(BIF_RETURNONLYFSDIRS | BIF_STATUSTEXT);

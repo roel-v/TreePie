@@ -39,7 +39,7 @@ INT64 DirectoryScanner::Scan(DirectoryNode& node, const std::wstring& path, cons
     }
 
     std::wstring scanPath = path;
-    node.SetName(path);
+    node.SetName(displayName.empty() ? path : displayName);
     return ScanWide(node, scanPath);
 }
 
