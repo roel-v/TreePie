@@ -1,6 +1,8 @@
 .vs
 .serena
 TreePie.vcxproj.user
+AGENTS.md
 
 Debug/
 Release/
+scanner-benchmark-binaries/
