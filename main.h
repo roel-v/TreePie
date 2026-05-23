@@ -51,7 +51,7 @@ and/or other materials provided with the distribution.
 class winmain {
 public:
     HINSTANCE hInst;
-    std::string commandLineUtf8;
+    std::wstring commandLine;
     HWND hWnd;
     //	HWND hStatusWnd;
     HDC hDC;

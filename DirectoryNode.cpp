@@ -4,7 +4,7 @@
 #include <memory>
 #include <utility>
 
-DirectoryNode::DirectoryNode() : size_(0), startAngle_(0.0), sweepAngle_(360.0), step_(1), activityTime_(0)
+DirectoryNode::DirectoryNode() : parent_(0), size_(0), startAngle_(0.0), sweepAngle_(360.0), step_(1), activityTime_(0)
 {
 }
 
@@ -22,9 +22,17 @@ void DirectoryNode::ClearChildren()
 DirectoryNode* DirectoryNode::AddChild()
 {
     std::unique_ptr<DirectoryNode> newChild(new DirectoryNode());
+    newChild->parent_ = this;
     DirectoryNode* child = newChild.get();
     children_.push_back(std::move(newChild));
     return child;
+}
+
+void DirectoryNode::RemoveLastChild()
+{
+    if (!children_.empty()) {
+        children_.pop_back();
+    }
 }
 
 namespace {
@@ -51,19 +59,28 @@ DirectoryNode* DirectoryNode::ChildAt(size_t index) const
     return children_[index].get();
 }
 
-void DirectoryNode::SetName(const std::string& name)
+void DirectoryNode::SetName(const std::wstring& name)
 {
     name_ = name;
 }
 
-const char* DirectoryNode::GetName() const
-{
-    return name_.c_str();
-}
-
-const std::string& DirectoryNode::Name() const
+const std::wstring& DirectoryNode::Name() const
 {
     return name_;
+}
+
+std::wstring DirectoryNode::FullPath() const
+{
+    if (!parent_) {
+        return name_;
+    }
+
+    std::wstring path = parent_->FullPath();
+    if (!path.empty() && path.back() != L'\\' && path.back() != L'/') {
+        path.push_back(L'\\');
+    }
+    path += name_;
+    return path;
 }
 
 void DirectoryNode::SetSize(INT64 size)

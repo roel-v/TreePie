@@ -213,13 +213,13 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR lpCmdLin
         if (commandLine.size() >= 2 && commandLine.front() == L'"' && commandLine.back() == L'"') {
             commandLine = commandLine.substr(1, commandLine.size() - 2);
         }
-        gW.commandLineUtf8 = W2U(commandLine);
+        gW.commandLine = commandLine;
     } else {
-        CBrowseForFolder sb(gW.hWnd, 0, "TreePie.sf.net:\n Choose a folder or a drive to scan:");
+        CBrowseForFolder sb(gW.hWnd, 0, L"TreePie.sf.net:\n Choose a folder or a drive to scan:");
         sb.SetFlags(BIF_RETURNONLYFSDIRS | BIF_STATUSTEXT);
-        sb.SetSelection(std::string());
+        sb.SetSelection(std::wstring());
         if (sb.SelectFolder()) {
-            gW.commandLineUtf8 = sb.GetSelectedFolder();
+            gW.commandLine = sb.GetSelectedFolder();
         } else {
             PostQuitMessage(0);
         }
@@ -347,8 +347,9 @@ void startup()
     glTranslated(0.0, 0.0, -0.1);
     glPrintCentered(1.2f, "working ");
 
-    if (!gW.commandLineUtf8.empty()) {
-        glPrintCentered(1.0f, gW.commandLineUtf8.c_str());
+    if (!gW.commandLine.empty()) {
+        const std::string commandLine = W2U(gW.commandLine);
+        glPrintCentered(1.0f, commandLine.c_str());
     }
     glPopMatrix();
     glFlush();
@@ -386,7 +387,7 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 
         if (!gScanning) {
             if (g_foundDirectory) {
-                const std::wstring directory = U2W(g_foundDirectory->Name());
+                const std::wstring directory = g_foundDirectory->FullPath();
                 ShellExecuteW(hWnd, L"explore", directory.c_str(), NULL, NULL, SW_SHOWNORMAL);
             }
         }
@@ -589,15 +590,15 @@ DWORD WINAPI createObjects(LPVOID lpParam)
 {
     gScanning = true;
     g_currentDirectory = &g_rootDirectory;
-    if (!gW.commandLineUtf8.empty()) {
-        std::string path = gW.commandLineUtf8;
-        if (path.back() != '\\' && path.back() != '/') {
-            path += "\\";
+    if (!gW.commandLine.empty()) {
+        std::wstring path = gW.commandLine;
+        if (path.back() != L'\\' && path.back() != L'/') {
+            path += L"\\";
         }
 
-        g_directoryScanner.Scan(*g_currentDirectory, path, gW.commandLineUtf8);
+        g_directoryScanner.Scan(*g_currentDirectory, path, gW.commandLine);
     } else {
-        g_directoryScanner.Scan(*g_currentDirectory, "c:\\", "c:");
+        g_directoryScanner.Scan(*g_currentDirectory, L"c:\\", L"c:");
     }
 
     gbCreate = true;
@@ -640,7 +641,7 @@ GLvoid drawScene(GLvoid)
 
         g_radialRenderer.Repaint(*g_foundDirectory, true);
 
-        const std::string status = "current root: '" + g_currentDirectory->Name() + "'";
+        const std::string status = W2U(L"current root: '" + g_currentDirectory->FullPath() + L"'");
 
         if (g_currentDirectory != &g_rootDirectory) {
             g_radialRenderer.StatusMessage(*g_foundDirectory, status.c_str(), "UP");
@@ -649,7 +650,7 @@ GLvoid drawScene(GLvoid)
         }
     } else {
 
-        const std::string status = "current root: '" + g_currentDirectory->Name() + "'";
+        const std::string status = W2U(L"current root: '" + g_currentDirectory->FullPath() + L"'");
 
         g_radialRenderer.StatusMessage(*g_currentDirectory, status.c_str(), " ");
     }

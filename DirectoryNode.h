@@ -14,17 +14,20 @@ public:
 
     DirectoryNode(const DirectoryNode&) = delete;
     DirectoryNode& operator=(const DirectoryNode&) = delete;
+    DirectoryNode(DirectoryNode&&) = delete;
+    DirectoryNode& operator=(DirectoryNode&&) = delete;
 
     void ClearChildren();
     DirectoryNode* AddChild();
+    void RemoveLastChild();
     void SortChildrenBySize();
 
     size_t ChildCount() const;
     DirectoryNode* ChildAt(size_t index) const;
 
-    void SetName(const std::string& name);
-    const char* GetName() const;
-    const std::string& Name() const;
+    void SetName(const std::wstring& name);
+    const std::wstring& Name() const;
+    std::wstring FullPath() const;
 
     void SetSize(INT64 size);
     INT64 Size() const;
@@ -39,7 +42,8 @@ public:
 
 private:
     std::vector<std::unique_ptr<DirectoryNode>> children_;
-    std::string name_;
+    DirectoryNode* parent_;
+    std::wstring name_;
     INT64 size_;
     double startAngle_;
     double sweepAngle_;

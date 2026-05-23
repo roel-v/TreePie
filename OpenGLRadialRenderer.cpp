@@ -1,6 +1,7 @@
 #include "OpenGLRadialRenderer.h"
 
 #include "DirectoryNode.h"
+#include "Utf8.h"
 #include "main.h"
 
 #include <windows.h>
@@ -86,7 +87,8 @@ void OpenGLRadialRenderer::StatusMessage(DirectoryNode& node, const char* messag
     glRasterPos2f(5.0f, rect.bottom - 40.0f);
 
     glPrint("directory :");
-    glPrint("%s", node.GetName());
+    const std::string nodeName = W2U(node.FullPath());
+    glPrint("%s", nodeName.c_str());
 
     glRasterPos2f(10, 20);
     glPrint("rightclick explore | doubleclick expand | F5 full rescan");

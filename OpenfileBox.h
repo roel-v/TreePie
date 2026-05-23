@@ -8,19 +8,19 @@
 
 class CBrowseForFolder {
 public:
-    CBrowseForFolder(const HWND hParent, const LPITEMIDLIST pidl, const std::string& title);
+    CBrowseForFolder(const HWND hParent, const LPITEMIDLIST pidl, const std::wstring& title);
     void SetOwner(const HWND hwndOwner);
     void SetRoot(const LPITEMIDLIST pidl);
     const std::wstring& GetTitle() const;
-    void SetTitle(const std::string& title);
+    void SetTitle(const std::wstring& title);
 
     UINT GetFlags() const;
     void SetFlags(const UINT ulFlags);
-    const std::string& GetSelectedFolder() const;
+    const std::wstring& GetSelectedFolder() const;
 
     int GetImage() const;
     bool SelectFolder();
-    void SetSelection(const std::string& path);
+    void SetSelection(const std::wstring& path);
 
 protected:
     virtual void OnInit() const;
@@ -28,7 +28,7 @@ protected:
     void EnableOK(const bool bEnable) const;
     void SetSelection(const LPITEMIDLIST pidl) const;
 
-    void SetStatusText(const std::string& text) const;
+    void SetStatusText(const std::wstring& text) const;
 
 private:
     static int __stdcall BrowseCallbackProc(HWND hwnd, UINT uMsg, LPARAM lParam, LPARAM lpData);
@@ -36,7 +36,7 @@ private:
     BROWSEINFOW m_bi;
     std::wstring title_;
     std::wstring selection_;
-    std::string selectedFolder_;
+    std::wstring selectedFolder_;
     wchar_t m_szSelected[MAX_PATH];
     HWND m_hwnd;
 };

@@ -1,7 +1,6 @@
 #include "DirectoryScanner.h"
 
 #include "DirectoryNode.h"
-#include "Utf8.h"
 
 #include <string>
 
@@ -30,25 +29,23 @@ INT64 FileSize(const WIN32_FIND_DATAW& findData)
 }
 } // namespace
 
-INT64 DirectoryScanner::Scan(DirectoryNode& node, const std::string& path, const std::string& displayName)
+INT64 DirectoryScanner::Scan(DirectoryNode& node, const std::wstring& path, const std::wstring& displayName)
 {
-    UNREFERENCED_PARAMETER(displayName);
-
-    std::wstring pathWide = U2W(path);
-    if (pathWide.empty()) {
+    if (path.empty()) {
         node.ClearChildren();
-        node.SetName(path);
+        node.SetName(displayName);
         node.SetSize(0);
         return 0;
     }
 
-    return ScanWide(node, pathWide);
+    std::wstring scanPath = path;
+    node.SetName(path);
+    return ScanWide(node, scanPath);
 }
 
 INT64 DirectoryScanner::ScanWide(DirectoryNode& node, std::wstring& path)
 {
     node.ClearChildren();
-    node.SetName(W2U(path));
 
     const size_t pathLength = path.size();
     path.append(L"*.*");
@@ -68,10 +65,16 @@ INT64 DirectoryScanner::ScanWide(DirectoryNode& node, std::wstring& path)
         if (IsScannableDirectory(findData)) {
             DirectoryNode* child = node.AddChild();
             if (child) {
+                child->SetName(findData.cFileName);
                 path.append(findData.cFileName);
                 path.push_back(L'\\');
-                size += ScanWide(*child, path);
+                const INT64 childSize = ScanWide(*child, path);
                 path.resize(pathLength);
+                if (childSize > 0) {
+                    size += childSize;
+                } else {
+                    node.RemoveLastChild();
+                }
             }
         } else {
             size += FileSize(findData);

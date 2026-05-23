@@ -2,9 +2,7 @@
 
 #include "OpenfileBox.h"
 
-#include "Utf8.h"
-
-CBrowseForFolder::CBrowseForFolder(const HWND hParent, const LPITEMIDLIST pidl, const std::string& title)
+CBrowseForFolder::CBrowseForFolder(const HWND hParent, const LPITEMIDLIST pidl, const std::wstring& title)
     : m_bi(), m_hwnd(NULL)
 {
     m_szSelected[0] = L'\0';
@@ -39,12 +37,12 @@ const std::wstring& CBrowseForFolder::GetTitle() const
     return title_;
 }
 
-void CBrowseForFolder::SetTitle(const std::string& title)
+void CBrowseForFolder::SetTitle(const std::wstring& title)
 {
     if (m_hwnd != NULL) {
         return;
     }
-    title_ = U2W(title);
+    title_ = title;
     m_bi.lpszTitle = title_.c_str();
 }
 
@@ -57,7 +55,7 @@ void CBrowseForFolder::SetFlags(const UINT ulFlags)
     m_bi.ulFlags = ulFlags;
 }
 
-const std::string& CBrowseForFolder::GetSelectedFolder() const
+const std::wstring& CBrowseForFolder::GetSelectedFolder() const
 {
     return selectedFolder_;
 }
@@ -71,7 +69,7 @@ bool CBrowseForFolder::SelectFolder()
 
         if (SUCCEEDED(::SHGetPathFromIDListW(pidl, m_szSelected))) {
             bRet = true;
-            selectedFolder_ = W2U(m_szSelected);
+            selectedFolder_ = m_szSelected;
         }
 
         LPMALLOC pMalloc;
@@ -115,25 +113,24 @@ void CBrowseForFolder::SetSelection(const LPITEMIDLIST pidl) const
     SendMessage(m_hwnd, BFFM_SETSELECTION, FALSE, reinterpret_cast<LPARAM>(pidl));
 }
 
-void CBrowseForFolder::SetSelection(const std::string& path)
+void CBrowseForFolder::SetSelection(const std::wstring& path)
 {
     if (m_hwnd == NULL) {
-        selection_ = U2W(path);
+        selection_ = path;
         return;
     }
 
-    selection_ = U2W(path);
+    selection_ = path;
     SendMessageW(m_hwnd, BFFM_SETSELECTION, TRUE, reinterpret_cast<LPARAM>(selection_.c_str()));
 }
 
-void CBrowseForFolder::SetStatusText(const std::string& text) const
+void CBrowseForFolder::SetStatusText(const std::wstring& text) const
 {
     if (m_hwnd == NULL) {
         return;
     }
 
-    const std::wstring textWide = U2W(text);
-    SendMessageW(m_hwnd, BFFM_SETSTATUSTEXT, NULL, reinterpret_cast<LPARAM>(textWide.c_str()));
+    SendMessageW(m_hwnd, BFFM_SETSTATUSTEXT, NULL, reinterpret_cast<LPARAM>(text.c_str()));
 }
 
 int __stdcall CBrowseForFolder::BrowseCallbackProc(HWND hwnd, UINT uMsg, LPARAM lParam, LPARAM lpData)
