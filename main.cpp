@@ -29,11 +29,16 @@ Copyright (c) 2001/2009, Marco Borgna (mailto:borgna.marco@gmail.com)
 #include "OpenfileBox.h" // Classi di winmain
 
 #include <boost/program_options.hpp>
+#include <algorithm>
+#include <atomic>
+#include <cwctype>
 #include <filesystem>
+#include <memory>
+#include <system_error>
+#include <unordered_map>
 #include <vector>
 
 bool DrawSplash();
-extern unsigned long __stdcall Threadwatch(LPVOID lpParam);
 
 /* Windows globals, defines, and prototypes */
 WCHAR szAppName[] = L"TreePie";
@@ -64,14 +69,121 @@ DWORD WINAPI createObjects(LPVOID);
 void mb_log(const char*);
 
 namespace {
-std::wstring FirstDirectoryArgument()
+struct StartupRootResult {
+    bool shouldOpenPicker;
+    std::wstring root;
+    std::wstring warning;
+};
+
+struct ParsedCommandLine {
+    std::vector<std::wstring> scanRoots;
+    std::wstring warning;
+};
+
+enum class ScanRequestKind {
+    FullRoot,
+    Subtree
+};
+
+struct ScanRequest {
+    ScanRequestKind kind;
+    unsigned long generation;
+    std::wstring rootPath;
+    std::wstring targetPath;
+    std::wstring targetParentPath;
+    std::wstring displayName;
+    INT64 oldTargetSize;
+    std::shared_ptr<std::atomic_bool> cancelFlag;
+};
+
+struct ScanResult {
+    ScanRequestKind kind;
+    unsigned long generation;
+    std::unique_ptr<DirectoryNode> root;
+    std::wstring rootPath;
+    std::wstring targetPath;
+    std::wstring targetParentPath;
+    std::wstring status;
+    INT64 oldTargetSize;
+    bool targetMissing;
+    bool canceled;
+};
+
+bool IsDirectorySeparator(wchar_t character)
+{
+    return character == L'\\' || character == L'/';
+}
+
+std::wstring NormalizeSeparators(std::wstring path)
+{
+    std::replace(path.begin(), path.end(), L'/', L'\\');
+    return path;
+}
+
+std::wstring TrimNonRootTrailingSeparators(std::wstring path)
+{
+    path = NormalizeSeparators(path);
+
+    const std::wstring rootPath = std::filesystem::path(path).root_path().wstring();
+    const size_t minimumLength = rootPath.empty() ? 0 : rootPath.size();
+    while (path.size() > minimumLength && !path.empty() && IsDirectorySeparator(path.back())) {
+        path.pop_back();
+    }
+
+    return path;
+}
+
+std::wstring NormalizeRootPath(const std::wstring& path)
+{
+    if (path.empty()) {
+        return std::wstring();
+    }
+
+    std::error_code error;
+    std::filesystem::path absolutePath = std::filesystem::absolute(std::filesystem::path(path), error);
+    if (error) {
+        absolutePath = std::filesystem::path(path);
+    }
+
+    return TrimNonRootTrailingSeparators(absolutePath.lexically_normal().wstring());
+}
+
+std::wstring DirectoryIndexKey(const std::wstring& path)
+{
+    std::wstring key = NormalizeRootPath(path);
+    std::transform(key.begin(), key.end(), key.begin(), [](wchar_t character) {
+        return static_cast<wchar_t>(std::towlower(character));
+    });
+    return key;
+}
+
+std::wstring ScannerPathFromRoot(const std::wstring& rootPath)
+{
+    std::wstring scanPath = rootPath;
+    if (!scanPath.empty() && !IsDirectorySeparator(scanPath.back())) {
+        scanPath.push_back(L'\\');
+    }
+    return scanPath;
+}
+
+bool IsExistingDirectory(const std::wstring& path)
+{
+    std::error_code error;
+    const std::filesystem::path filesystemPath(path);
+    return std::filesystem::exists(filesystemPath, error) && !error &&
+           std::filesystem::is_directory(filesystemPath, error) && !error;
+}
+
+ParsedCommandLine ParseCommandLine()
 {
     namespace po = boost::program_options;
 
+    ParsedCommandLine result = {};
     int argumentCount = 0;
     LPWSTR* arguments = CommandLineToArgvW(GetCommandLineW(), &argumentCount);
     if (!arguments) {
-        return std::wstring();
+        result.warning = L"Could not parse command line.";
+        return result;
     }
 
     std::vector<std::wstring> tokens;
@@ -90,48 +202,187 @@ std::wstring FirstDirectoryArgument()
 
     try {
         po::variables_map parsed;
-        po::store(po::wcommand_line_parser(tokens).options(options).positional(positional).allow_unregistered().run(),
-                  parsed);
+        po::store(po::wcommand_line_parser(tokens).options(options).positional(positional).run(), parsed);
         po::notify(parsed);
 
-        if (parsed.count("scan-root") == 0) {
-            return std::wstring();
+        if (parsed.count("scan-root") != 0) {
+            result.scanRoots = parsed["scan-root"].as<std::vector<std::wstring>>();
         }
-
-        const std::vector<std::wstring>& scanRoots = parsed["scan-root"].as<std::vector<std::wstring>>();
-        if (scanRoots.empty()) {
-            return std::wstring();
-        }
-
-        return scanRoots.front();
     } catch (const po::error&) {
-        return std::wstring();
+        result.warning = L"Invalid command line; choose a folder to scan.";
     }
+
+    return result;
 }
 
-std::wstring AbsolutePath(const std::wstring& path)
+StartupRootResult ResolveStartupRoot()
 {
-    if (path.empty()) {
-        return std::wstring();
+    StartupRootResult result = {};
+    result.shouldOpenPicker = true;
+
+    const ParsedCommandLine parsed = ParseCommandLine();
+    if (!parsed.warning.empty()) {
+        result.warning = parsed.warning;
+        return result;
     }
 
-    std::error_code error;
-    const std::filesystem::path absolutePath = std::filesystem::absolute(std::filesystem::path(path), error);
-    if (error) {
-        return path;
+    if (parsed.scanRoots.empty()) {
+        return result;
     }
 
-    return absolutePath.wstring();
+    if (parsed.scanRoots.size() > 1) {
+        result.warning = L"Multiple scan roots are not supported; choose one folder to scan.";
+        return result;
+    }
+
+    const std::wstring normalizedRoot = NormalizeRootPath(parsed.scanRoots.front());
+    if (!IsExistingDirectory(normalizedRoot)) {
+        result.warning = L"Scan root does not exist or is not a directory; choose a folder to scan.";
+        return result;
+    }
+
+    result.shouldOpenPicker = false;
+    result.root = normalizedRoot;
+    return result;
 }
+
+DirectoryNode* RootDirectory();
+void RebuildDirectoryPathIndex();
 } // namespace
 
-DirectoryNode g_rootDirectory;
+std::unique_ptr<DirectoryNode> g_rootDirectory(new DirectoryNode());
 DirectoryNode* g_foundDirectory = 0;
-DirectoryNode* g_currentDirectory = &g_rootDirectory;
+DirectoryNode* g_currentDirectory = g_rootDirectory.get();
 DirectoryScanner g_directoryScanner;
 OpenGLRadialRenderer g_radialRenderer;
 HANDLE ghThread = 0;
 bool gScanning = false;
+unsigned long g_activeScanGeneration = 0;
+std::wstring g_scanStatus;
+ScanRequestKind g_activeScanKind = ScanRequestKind::FullRoot;
+std::shared_ptr<std::atomic_bool> g_activeCancelFlag;
+
+namespace {
+std::unordered_map<std::wstring, DirectoryNode*> g_directoryPathIndex;
+
+DirectoryNode* RootDirectory()
+{
+    return g_rootDirectory.get();
+}
+
+void AddDirectoryToPathIndex(DirectoryNode& node)
+{
+    g_directoryPathIndex[DirectoryIndexKey(node.FullPath())] = &node;
+
+    const size_t childCount = node.ChildCount();
+    for (size_t index = 0; index < childCount; ++index) {
+        DirectoryNode* child = node.ChildAt(index);
+        if (child) {
+            AddDirectoryToPathIndex(*child);
+        }
+    }
+}
+
+void RebuildDirectoryPathIndex()
+{
+    g_directoryPathIndex.clear();
+    DirectoryNode* root = RootDirectory();
+    if (root) {
+        AddDirectoryToPathIndex(*root);
+    }
+}
+
+bool IsSameOrDescendantPath(const std::wstring& pathKey, const std::wstring& ancestorKey)
+{
+    if (pathKey == ancestorKey) {
+        return true;
+    }
+    if (ancestorKey.empty() || pathKey.size() <= ancestorKey.size()) {
+        return false;
+    }
+    if (pathKey.compare(0, ancestorKey.size(), ancestorKey) != 0) {
+        return false;
+    }
+    if (IsDirectorySeparator(ancestorKey.back())) {
+        return true;
+    }
+    return IsDirectorySeparator(pathKey[ancestorKey.size()]);
+}
+
+bool IsInsideActiveRoot(const std::wstring& path)
+{
+    DirectoryNode* root = RootDirectory();
+    if (!root) {
+        return false;
+    }
+
+    return IsSameOrDescendantPath(DirectoryIndexKey(path), DirectoryIndexKey(root->FullPath()));
+}
+
+DirectoryNode* FindIndexedDirectory(const std::wstring& path)
+{
+    const std::unordered_map<std::wstring, DirectoryNode*>::iterator found =
+        g_directoryPathIndex.find(DirectoryIndexKey(path));
+    return found == g_directoryPathIndex.end() ? 0 : found->second;
+}
+
+DirectoryNode* FindNearestIndexedDirectory(const std::wstring& path)
+{
+    std::filesystem::path candidate(NormalizeRootPath(path));
+    while (!candidate.empty()) {
+        const std::wstring candidatePath = NormalizeRootPath(candidate.wstring());
+        if (!IsInsideActiveRoot(candidatePath)) {
+            return 0;
+        }
+
+        DirectoryNode* indexedDirectory = FindIndexedDirectory(candidatePath);
+        if (indexedDirectory) {
+            return indexedDirectory;
+        }
+
+        const std::filesystem::path parent = candidate.parent_path();
+        if (parent == candidate) {
+            break;
+        }
+        candidate = parent;
+    }
+
+    return 0;
+}
+
+bool IsNodeInSubtree(DirectoryNode* node, DirectoryNode* subtreeRoot)
+{
+    for (DirectoryNode* current = node; current; current = current->Parent()) {
+        if (current == subtreeRoot) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+std::wstring ParentDirectoryPath(const std::wstring& path)
+{
+    const std::filesystem::path parent = std::filesystem::path(NormalizeRootPath(path)).parent_path();
+    return parent.empty() ? std::wstring() : NormalizeRootPath(parent.wstring());
+}
+
+std::wstring LeafName(const std::wstring& path)
+{
+    return std::filesystem::path(NormalizeRootPath(path)).filename().wstring();
+}
+
+DirectoryNode* CommonKnownAncestor(DirectoryNode* left, DirectoryNode* right)
+{
+    for (DirectoryNode* candidate = left; candidate; candidate = candidate->Parent()) {
+        if (IsNodeInSubtree(right, candidate)) {
+            return candidate;
+        }
+    }
+
+    return 0;
+}
+} // namespace
 
 // double gnStartAngle=0.;
 double pi = 3.141592654;
@@ -147,6 +398,228 @@ const double SPLASH_CENTER_Y = -0.5;
 const double SPLASH_CENTER_Z = 2.91845142841339;
 const GLfloat SPLASH_ROTATION_DEGREES = -45.0f;
 double g_projectionWidth = 6.0;
+
+namespace {
+bool StartFullScan();
+bool StartSubtreeScan(DirectoryNode* targetDirectory);
+
+void CloseScanThreadHandle()
+{
+    if (ghThread) {
+        CloseHandle(ghThread);
+        ghThread = 0;
+    }
+}
+
+void SupersedeActiveScan()
+{
+    if (g_activeCancelFlag) {
+        g_activeCancelFlag->store(true);
+    }
+    CloseScanThreadHandle();
+    gScanning = false;
+}
+
+bool StartScanRequest(std::unique_ptr<ScanRequest> request, const std::wstring& status)
+{
+    if (gW.commandLine.empty()) {
+        g_scanStatus = L"No folder selected.";
+        return false;
+    }
+
+    SupersedeActiveScan();
+
+    request->generation = ++g_activeScanGeneration;
+    request->cancelFlag = std::make_shared<std::atomic_bool>(false);
+    g_activeCancelFlag = request->cancelFlag;
+    g_activeScanKind = request->kind;
+    g_scanStatus = status;
+    g_foundDirectory = 0;
+    gScanning = true;
+
+    DWORD threadId = 0;
+    HANDLE thread = CreateThread(NULL, 0, createObjects, request.get(), 0, &threadId);
+    if (!thread) {
+        request->cancelFlag->store(true);
+        g_activeCancelFlag.reset();
+        gScanning = false;
+        g_scanStatus = L"Could not start refresh.";
+        return false;
+    }
+
+    ghThread = thread;
+    request.release();
+    return true;
+}
+
+bool StartFullScan()
+{
+    std::unique_ptr<ScanRequest> request(new ScanRequest());
+    request->kind = ScanRequestKind::FullRoot;
+    request->rootPath = NormalizeRootPath(gW.commandLine);
+    request->targetPath = request->rootPath;
+    request->targetParentPath.clear();
+    request->displayName = request->rootPath;
+    request->oldTargetSize = RootDirectory() ? RootDirectory()->Size() : 0;
+    gW.commandLine = request->rootPath;
+
+    return StartScanRequest(std::move(request), L"Scanning...");
+}
+
+bool StartSubtreeScan(DirectoryNode* targetDirectory)
+{
+    if (!targetDirectory) {
+        return false;
+    }
+
+    if (targetDirectory == RootDirectory()) {
+        return StartFullScan();
+    }
+
+    DirectoryNode* parent = targetDirectory->Parent();
+    if (!parent) {
+        return StartFullScan();
+    }
+
+    std::unique_ptr<ScanRequest> request(new ScanRequest());
+    request->kind = ScanRequestKind::Subtree;
+    request->rootPath = NormalizeRootPath(gW.commandLine);
+    request->targetPath = NormalizeRootPath(targetDirectory->FullPath());
+    request->targetParentPath = NormalizeRootPath(parent->FullPath());
+    request->displayName = targetDirectory->Name();
+    request->oldTargetSize = targetDirectory->Size();
+
+    return StartScanRequest(std::move(request), L"Refreshing subtree...");
+}
+
+bool StartSubtreeScanFromPath(const std::wstring& path)
+{
+    DirectoryNode* targetDirectory = FindNearestIndexedDirectory(path);
+    if (!targetDirectory) {
+        return StartFullScan();
+    }
+
+    return StartSubtreeScan(targetDirectory);
+}
+
+bool ApplyKnownDirectoryDelete(DirectoryNode* targetDirectory)
+{
+    if (!targetDirectory) {
+        return false;
+    }
+
+    SupersedeActiveScan();
+
+    DirectoryNode* root = RootDirectory();
+    if (targetDirectory == root) {
+        return StartFullScan();
+    }
+
+    DirectoryNode* parent = targetDirectory->Parent();
+    if (!parent) {
+        return StartFullScan();
+    }
+
+    if (IsNodeInSubtree(g_currentDirectory, targetDirectory)) {
+        g_currentDirectory = parent;
+    }
+    if (IsNodeInSubtree(g_foundDirectory, targetDirectory)) {
+        g_foundDirectory = 0;
+    }
+
+    const INT64 removedSize = targetDirectory->Size();
+    parent->PropagateSizeDelta(-removedSize);
+    if (!parent->RemoveChild(targetDirectory)) {
+        return StartFullScan();
+    }
+
+    parent->SortChildrenBySize();
+    RebuildDirectoryPathIndex();
+    g_scanStatus = L"Removed cached directory.";
+    drawScene();
+    return true;
+}
+
+bool ApplyKnownDirectoryDeleteFromPath(const std::wstring& path)
+{
+    DirectoryNode* targetDirectory = FindIndexedDirectory(path);
+    if (!targetDirectory) {
+        return StartFullScan();
+    }
+
+    return ApplyKnownDirectoryDelete(targetDirectory);
+}
+
+void PublishScanResult(ScanResult& result)
+{
+    if (result.kind == ScanRequestKind::Subtree) {
+        if (result.targetMissing || !result.root) {
+            ApplyKnownDirectoryDeleteFromPath(result.targetPath);
+            return;
+        }
+
+        DirectoryNode* target = FindIndexedDirectory(result.targetPath);
+        DirectoryNode* parent = FindIndexedDirectory(result.targetParentPath);
+        if (!target || !parent) {
+            StartFullScan();
+            return;
+        }
+
+        const bool currentWasInsideTarget = IsNodeInSubtree(g_currentDirectory, target);
+        const bool foundWasInsideTarget = IsNodeInSubtree(g_foundDirectory, target);
+        DirectoryNode* replacement = parent->ReplaceChild(target, std::move(result.root));
+        if (!replacement) {
+            StartFullScan();
+            return;
+        }
+
+        const INT64 sizeDelta = replacement->Size() - result.oldTargetSize;
+        parent->PropagateSizeDelta(sizeDelta);
+        parent->SortChildrenBySize();
+
+        if (currentWasInsideTarget) {
+            g_currentDirectory = replacement;
+        }
+        if (foundWasInsideTarget) {
+            g_foundDirectory = 0;
+        }
+
+        RebuildDirectoryPathIndex();
+        g_scanStatus = L"Subtree refreshed.";
+        return;
+    }
+
+    g_rootDirectory = std::move(result.root);
+    g_currentDirectory = RootDirectory();
+    g_foundDirectory = 0;
+    RebuildDirectoryPathIndex();
+    gbCreate = true;
+
+    if (!result.status.empty()) {
+        g_scanStatus = result.status;
+    } else if (g_scanStatus == L"Scanning...") {
+        g_scanStatus.clear();
+    }
+}
+
+std::wstring CurrentStatusText()
+{
+    DirectoryNode* currentDirectory = g_currentDirectory ? g_currentDirectory : RootDirectory();
+    std::wstring status = L"current root: '";
+    if (currentDirectory) {
+        status += currentDirectory->FullPath();
+    }
+    status += L"'";
+
+    if (!g_scanStatus.empty()) {
+        status += L" - ";
+        status += g_scanStatus;
+    }
+
+    return status;
+}
+
+} // namespace
 
 // NEHE :D
 GLvoid BuildFont(GLvoid) // Build Our Bitmap Font
@@ -273,15 +746,16 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR lpCmdLin
     SendMessage(gW.hWnd, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(hLargeIcon));
     SendMessage(gW.hWnd, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(hSmallIcon));
 
-    const std::wstring directoryArgument = FirstDirectoryArgument();
-    if (!directoryArgument.empty()) {
-        gW.commandLine = AbsolutePath(directoryArgument);
-    } else {
+    const StartupRootResult startupRoot = ResolveStartupRoot();
+    g_scanStatus = startupRoot.warning;
+    if (!startupRoot.root.empty()) {
+        gW.commandLine = startupRoot.root;
+    } else if (startupRoot.shouldOpenPicker) {
         CBrowseForFolder sb(gW.hWnd, 0, L"TreePie.sf.net:\n Choose a folder or a drive to scan:");
         sb.SetFlags(BIF_RETURNONLYFSDIRS | BIF_STATUSTEXT);
         sb.SetSelection(std::wstring());
         if (sb.SelectFolder()) {
-            gW.commandLine = sb.GetSelectedFolder();
+            gW.commandLine = NormalizeRootPath(sb.GetSelectedFolder());
         } else {
             PostQuitMessage(0);
         }
@@ -332,6 +806,23 @@ void manage_WM_CREATE(HWND hWnd)
 
 void manage_WM_COMPLETE(HWND hWnd, WPARAM wParam, LPARAM lParam)
 {
+    UNREFERENCED_PARAMETER(wParam);
+
+    std::unique_ptr<ScanResult> result(reinterpret_cast<ScanResult*>(lParam));
+    if (!result) {
+        return;
+    }
+
+    const bool isCurrentResult = result->generation == g_activeScanGeneration && !result->canceled;
+    if (!isCurrentResult) {
+        return;
+    }
+
+    CloseScanThreadHandle();
+    gScanning = false;
+    g_activeCancelFlag.reset();
+    PublishScanResult(*result);
+
     RECT rect;
 
     GetClientRect(hWnd, &rect);
@@ -413,21 +904,17 @@ void startup()
         const std::string commandLine = W2U(gW.commandLine);
         glPrintCentered(1.0f, commandLine.c_str());
     }
+    if (!g_scanStatus.empty()) {
+        const std::string scanStatus = W2U(g_scanStatus);
+        glPrintCentered(0.8f, scanStatus.c_str());
+    }
     glPopMatrix();
     glFlush();
 
     SWAPBUFFERS;
 
-    if (!gScanning) { //&& !ghThread
-        g_foundDirectory = 0;
-        DWORD dwThreadId;
-
-        ghThread = CreateThread(NULL,          // default security attributes
-                                0,             // use default stack size
-                                createObjects, // thread function
-                                0,             // argument to thread function
-                                0,             // use default creation flags
-                                &dwThreadId);  // returns the thread identifier
+    if (!gScanning) {
+        StartFullScan();
     }
 }
 /* main window procedure */
@@ -456,17 +943,13 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
         break;
 
     case WM_PAINT:
+        BeginPaint(hWnd, &ps);
         if (!gbCreate) {
-            BeginPaint(hWnd, &ps);
             startup();
-            EndPaint(hWnd, &ps);
         } else {
-            if (!gScanning) {
-                BeginPaint(hWnd, &ps);
-                drawScene();
-                EndPaint(hWnd, &ps);
-            }
+            drawScene();
         }
+        EndPaint(hWnd, &ps);
         break;
     case WM_COMPLETE:
         manage_WM_COMPLETE(hWnd, wParam, lParam);
@@ -478,12 +961,13 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
             GetClientRect(hWnd, &rect);
             resize(0, 0, rect.right, rect.bottom);
             startup();
-        } else if (!gScanning) {
+        } else {
             manage_WM_SIZE(hWnd, wParam, lParam);
         }
         break;
 
     case WM_CLOSE:
+        SupersedeActiveScan();
         if (gW.hRC) {
             wglDeleteContext(gW.hRC);
         }
@@ -497,6 +981,7 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
         break;
 
     case WM_DESTROY:
+        SupersedeActiveScan();
         KillFont();
         if (gW.hRC) {
             wglDeleteContext(gW.hRC);
@@ -520,7 +1005,7 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
             if (g_foundDirectory && g_foundDirectory->Step() != 1) {
                 g_currentDirectory = g_foundDirectory;
             } else if (g_foundDirectory && g_foundDirectory->Step() == 1) {
-                g_currentDirectory = &g_rootDirectory;
+                g_currentDirectory = RootDirectory();
             }
 
             g_foundDirectory = NULL;
@@ -536,8 +1021,39 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
         }
         break;
     case WM_KEYDOWN:
-        if (!gScanning) {
-            switch (wParam) {
+        switch (wParam) {
+        case VK_F5:
+
+            // Process the F5 key.
+            startup();
+
+            break;
+
+#ifdef _DEBUG
+        case 'R':
+            if ((GetKeyState(VK_CONTROL) & 0x8000) && (GetKeyState(VK_SHIFT) & 0x8000)) {
+                DirectoryNode* targetDirectory = g_foundDirectory ? g_foundDirectory : g_currentDirectory;
+                if (targetDirectory) {
+                    StartSubtreeScanFromPath(targetDirectory->FullPath());
+                }
+                break;
+            }
+            break;
+
+        case VK_DELETE:
+            if ((GetKeyState(VK_CONTROL) & 0x8000) && (GetKeyState(VK_SHIFT) & 0x8000)) {
+                DirectoryNode* targetDirectory = g_foundDirectory ? g_foundDirectory : g_currentDirectory;
+                if (targetDirectory) {
+                    ApplyKnownDirectoryDeleteFromPath(targetDirectory->FullPath());
+                }
+                break;
+            }
+            break;
+#endif
+
+        default:
+            if (!gScanning) {
+                switch (wParam) {
             case VK_LEFT:
 
                 // Process the LEFT ARROW key.
@@ -561,19 +1077,12 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
                 // Process the DOWN ARROW key.
 
                 break;
-            case VK_F5:
-
-                // Process the F5 key.
-                BeginPaint(hWnd, &ps);
-                startup();
-                EndPaint(hWnd, &ps);
-
-                break;
 
                 // Process other non-character keystrokes.
 
             default:
                 break;
+                }
             }
         }
 
@@ -650,31 +1159,54 @@ GLvoid resize(GLsizei x, GLsizei y, GLsizei width, GLsizei height)
 
 DWORD WINAPI createObjects(LPVOID lpParam)
 {
-    gScanning = true;
-    g_currentDirectory = &g_rootDirectory;
-    if (!gW.commandLine.empty()) {
-        std::wstring path = gW.commandLine;
-        if (path.back() != L'\\' && path.back() != L'/') {
-            path += L"\\";
-        }
-
-        g_directoryScanner.Scan(*g_currentDirectory, path, gW.commandLine);
-    } else {
-        g_directoryScanner.Scan(*g_currentDirectory, L"c:\\", L"c:");
+    std::unique_ptr<ScanRequest> request(reinterpret_cast<ScanRequest*>(lpParam));
+    if (!request) {
+        return 0;
     }
 
-    gbCreate = true;
-    gScanning = false;
+    std::unique_ptr<ScanResult> result(new ScanResult());
+    result->kind = request->kind;
+    result->generation = request->generation;
+    result->rootPath = request->rootPath;
+    result->targetPath = request->targetPath;
+    result->targetParentPath = request->targetParentPath;
+    result->oldTargetSize = request->oldTargetSize;
+    result->targetMissing = false;
+    result->canceled = false;
+    result->root.reset(new DirectoryNode());
 
-    DWORD lTime = GetCurrentTime();
-    PostMessage(gW.hWnd, WM_COMPLETE, 0, lTime);
+    if (request->cancelFlag && request->cancelFlag->load()) {
+        result->canceled = true;
+        result->root.reset();
+    } else if (request->kind == ScanRequestKind::Subtree && !IsExistingDirectory(request->targetPath)) {
+        result->targetMissing = true;
+        result->root.reset();
+    } else {
+        const std::wstring scanRoot =
+            request->kind == ScanRequestKind::Subtree ? request->targetPath : request->rootPath;
+        const std::wstring displayName =
+            request->kind == ScanRequestKind::Subtree ? request->displayName : request->rootPath;
+        std::wstring scanPath = ScannerPathFromRoot(scanRoot);
+        g_directoryScanner.Scan(*result->root, scanPath, displayName, request->cancelFlag.get());
+        if (request->cancelFlag && request->cancelFlag->load()) {
+            result->canceled = true;
+            result->root.reset();
+        }
+    }
+
+    ScanResult* postedResult = result.release();
+    if (!PostMessage(gW.hWnd, WM_COMPLETE, 0, reinterpret_cast<LPARAM>(postedResult))) {
+        delete postedResult;
+    }
 
     return 0;
 }
 
 DWORD WINAPI deleteObjects()
 {
-    g_currentDirectory->ClearChildren();
+    if (g_currentDirectory) {
+        g_currentDirectory->ClearChildren();
+    }
     return 0;
 }
 
@@ -688,6 +1220,14 @@ GLvoid initializeGL()
 
 GLvoid drawScene(GLvoid)
 {
+    DirectoryNode* rootDirectory = RootDirectory();
+    if (!g_currentDirectory) {
+        g_currentDirectory = rootDirectory;
+    }
+    if (!g_currentDirectory) {
+        return;
+    }
+
     glClearColor(1, 1, 1, 0);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     glPushMatrix();
@@ -703,16 +1243,16 @@ GLvoid drawScene(GLvoid)
 
         g_radialRenderer.Repaint(*g_foundDirectory, true);
 
-        const std::string status = W2U(L"current root: '" + g_currentDirectory->FullPath() + L"'");
+        const std::string status = W2U(CurrentStatusText());
 
-        if (g_currentDirectory != &g_rootDirectory) {
+        if (g_currentDirectory != rootDirectory) {
             g_radialRenderer.StatusMessage(*g_foundDirectory, status.c_str(), "UP");
         } else {
             g_radialRenderer.StatusMessage(*g_foundDirectory, status.c_str(), " ");
         }
     } else {
 
-        const std::string status = W2U(L"current root: '" + g_currentDirectory->FullPath() + L"'");
+        const std::string status = W2U(CurrentStatusText());
 
         g_radialRenderer.StatusMessage(*g_currentDirectory, status.c_str(), " ");
     }

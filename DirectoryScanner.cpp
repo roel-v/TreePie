@@ -2,6 +2,7 @@
 
 #include "DirectoryNode.h"
 
+#include <atomic>
 #include <string>
 
 namespace {
@@ -27,9 +28,15 @@ INT64 FileSize(const WIN32_FIND_DATAW& findData)
 
     return static_cast<INT64>(findData.nFileSizeHigh) * (static_cast<INT64>(MAXDWORD) + 1) + findData.nFileSizeLow;
 }
+
+bool IsCanceled(const std::atomic_bool* cancelFlag)
+{
+    return cancelFlag && cancelFlag->load();
+}
 } // namespace
 
-INT64 DirectoryScanner::Scan(DirectoryNode& node, const std::wstring& path, const std::wstring& displayName)
+INT64 DirectoryScanner::Scan(DirectoryNode& node, const std::wstring& path, const std::wstring& displayName,
+                             const std::atomic_bool* cancelFlag)
 {
     if (path.empty()) {
         node.ClearChildren();
@@ -40,12 +47,16 @@ INT64 DirectoryScanner::Scan(DirectoryNode& node, const std::wstring& path, cons
 
     std::wstring scanPath = path;
     node.SetName(displayName.empty() ? path : displayName);
-    return ScanWide(node, scanPath);
+    return ScanWide(node, scanPath, cancelFlag);
 }
 
-INT64 DirectoryScanner::ScanWide(DirectoryNode& node, std::wstring& path)
+INT64 DirectoryScanner::ScanWide(DirectoryNode& node, std::wstring& path, const std::atomic_bool* cancelFlag)
 {
     node.ClearChildren();
+    if (IsCanceled(cancelFlag)) {
+        node.SetSize(0);
+        return 0;
+    }
 
     const size_t pathLength = path.size();
     path.append(L"*.*");
@@ -62,15 +73,22 @@ INT64 DirectoryScanner::ScanWide(DirectoryNode& node, std::wstring& path)
 
     INT64 size = 0;
     do {
+        if (IsCanceled(cancelFlag)) {
+            break;
+        }
+
         if (IsScannableDirectory(findData)) {
             DirectoryNode* child = node.AddChild();
             if (child) {
                 child->SetName(findData.cFileName);
                 path.append(findData.cFileName);
                 path.push_back(L'\\');
-                const INT64 childSize = ScanWide(*child, path);
+                const INT64 childSize = ScanWide(*child, path, cancelFlag);
                 path.resize(pathLength);
-                if (childSize > 0) {
+                if (IsCanceled(cancelFlag)) {
+                    node.RemoveLastChild();
+                    break;
+                } else if (childSize > 0) {
                     size += childSize;
                 } else {
                     node.RemoveLastChild();

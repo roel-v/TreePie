@@ -20,10 +20,14 @@ public:
     void ClearChildren();
     DirectoryNode* AddChild();
     void RemoveLastChild();
+    DirectoryNode* ReplaceChild(DirectoryNode* oldChild, std::unique_ptr<DirectoryNode> newChild);
+    bool RemoveChild(DirectoryNode* child);
+    void PropagateSizeDelta(INT64 delta);
     void SortChildrenBySize();
 
     size_t ChildCount() const;
     DirectoryNode* ChildAt(size_t index) const;
+    DirectoryNode* Parent() const;
 
     void SetName(const std::wstring& name);
     const std::wstring& Name() const;

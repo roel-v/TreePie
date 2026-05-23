@@ -35,6 +35,50 @@ void DirectoryNode::RemoveLastChild()
     }
 }
 
+DirectoryNode* DirectoryNode::ReplaceChild(DirectoryNode* oldChild, std::unique_ptr<DirectoryNode> newChild)
+{
+    if (!oldChild || !newChild) {
+        return 0;
+    }
+
+    for (std::vector<std::unique_ptr<DirectoryNode>>::iterator child = children_.begin(); child != children_.end();
+         ++child) {
+        if (child->get() == oldChild) {
+            newChild->parent_ = this;
+            DirectoryNode* replacement = newChild.get();
+            *child = std::move(newChild);
+            return replacement;
+        }
+    }
+
+    return 0;
+}
+
+bool DirectoryNode::RemoveChild(DirectoryNode* child)
+{
+    if (!child) {
+        return false;
+    }
+
+    for (std::vector<std::unique_ptr<DirectoryNode>>::iterator current = children_.begin(); current != children_.end();
+         ++current) {
+        if (current->get() == child) {
+            children_.erase(current);
+            return true;
+        }
+    }
+
+    return false;
+}
+
+void DirectoryNode::PropagateSizeDelta(INT64 delta)
+{
+    size_ += delta;
+    if (parent_) {
+        parent_->PropagateSizeDelta(delta);
+    }
+}
+
 namespace {
 bool LargerDirectoryFirst(const std::unique_ptr<DirectoryNode>& left, const std::unique_ptr<DirectoryNode>& right)
 {
@@ -57,6 +101,11 @@ size_t DirectoryNode::ChildCount() const
 DirectoryNode* DirectoryNode::ChildAt(size_t index) const
 {
     return children_[index].get();
+}
+
+DirectoryNode* DirectoryNode::Parent() const
+{
+    return parent_;
 }
 
 void DirectoryNode::SetName(const std::wstring& name)
