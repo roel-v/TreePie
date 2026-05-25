@@ -76,3 +76,55 @@ Not manually verified:
 
 - Debug GUI interaction for `Ctrl+Shift+D` and `Ctrl+Shift+C`.
 - Visual distinction between direct and aggregate dirty styling on a live tree.
+
+## Phase 3
+
+Implemented the guarded root watcher retry as a dirty-signal source only.
+
+Code changes:
+
+- `Watcher.h`
+  - Added owned watcher event and batch types.
+  - Added watcher lifecycle entry points: `StartDirectoryWatcher()`, `StopDirectoryWatcher()`, and
+    `IsDirectoryWatcherRunning()`.
+- `watch.cpp`
+  - Replaced the old `FindFirstChangeNotificationW` sketch.
+  - Removed `RefreshDirectory`, `RefreshTree`, and all `ExitProcess` behavior.
+  - Uses one recursive `ReadDirectoryChangesW` watcher on the active root.
+  - Opens the root with `FILE_LIST_DIRECTORY`, read/write/delete sharing, `OPEN_EXISTING`,
+    `FILE_FLAG_BACKUP_SEMANTICS`, and `FILE_FLAG_OVERLAPPED`.
+  - Watches file name, directory name, and size changes; does not subscribe to last-write timestamp changes.
+  - Copies notification records into owned batches before posting to the UI thread.
+  - Reports overflow, malformed data, and runtime failure as batch flags instead of mutating the tree directly.
+  - Uses a stop event plus `CancelIoEx` and a bounded stop wait.
+- `main.cpp`
+  - Starts the watcher only after a successful full-root publish when `--watch` is enabled.
+  - Does not restart the watcher for subtree refreshes, known deletes, or normal event handling.
+  - Stops the watcher on shutdown and when a different published root needs a new watcher.
+  - Tags watcher batches with a watcher generation and ignores stale old-root batches.
+  - Handles watcher batches by marking nearest known directories dirty, marking the root dirty for uncertain events, and
+    updating watcher/status text.
+  - Does not start scans or automatic repairs from watcher events.
+- `TreePie.vcxproj` / `.filters`
+  - Added `Watcher.h` to the project.
+
+Verification:
+
+- Debug compile target passed with the installed VS 2022 `v143` toolset override:
+  `MSBuild.exe TreePie.vcxproj /t:ClCompile /p:Configuration=Debug /p:Platform=x64 /p:PlatformToolset=v143 /m`
+- Release compile target passed with the installed VS 2022 `v143` toolset override:
+  `MSBuild.exe TreePie.vcxproj /t:ClCompile /p:Configuration=Release /p:Platform=x64 /p:PlatformToolset=v143 /m`
+
+Full build limitation:
+
+- Full builds are still limited by the local `v143`/project `v145` and current vcpkg `vc145` mismatch documented in
+  phase 1.
+
+Not manually verified:
+
+- Launch without `--watch` and confirm no watcher starts.
+- Launch with `--watch`, scan a small root, and create/delete/rename/resize files.
+- Confirm dirty styling appears and no scan starts automatically.
+- Confirm timestamp-only changes do not mark dirty.
+- Change roots and confirm old-root batches are ignored.
+- Close while watching and confirm clean shutdown with no late UI posts.

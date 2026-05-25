@@ -27,6 +27,7 @@ Copyright (c) 2001/2009, Marco Borgna (mailto:borgna.marco@gmail.com)
 #include "resource.h"
 #include "main.h"        // Classi di winmain
 #include "OpenfileBox.h" // Classi di winmain
+#include "Watcher.h"
 
 #include <boost/program_options.hpp>
 #include <algorithm>
@@ -53,6 +54,7 @@ WCHAR szAppName[] = L"TreePie";
 #define WIDTH 600
 #define HEIGHT 400
 #define WM_COMPLETE (WM_USER + 0)
+#define WM_WATCHER_BATCH (WM_USER + 3)
 
 LRESULT CALLBACK MainWndProc(HWND, UINT, WPARAM, LPARAM);
 BOOL bSetupPixelFormat(HDC);
@@ -277,8 +279,11 @@ unsigned long g_activeScanGeneration = 0;
 std::wstring g_scanStatus;
 bool g_watchEnabled = false;
 WatcherStatus g_watcherStatus = WatcherStatus::Disabled;
+unsigned long g_activeWatcherGeneration = 0;
+std::wstring g_activeWatcherRoot;
 ScanRequestKind g_activeScanKind = ScanRequestKind::FullRoot;
 std::shared_ptr<std::atomic_bool> g_activeCancelFlag;
+winmain gW;
 
 namespace {
 std::unordered_map<std::wstring, DirectoryNode*> g_directoryPathIndex;
@@ -506,14 +511,120 @@ void ClearAllDirtyState()
         root->ClearDirtyRecursive();
     }
 }
+
+void MarkRootDirectoryDirty()
+{
+    MarkDirectoryDirectDirty(RootDirectory());
+}
+
+void StopActiveWatcher()
+{
+    StopDirectoryWatcher();
+    g_activeWatcherRoot.clear();
+    ++g_activeWatcherGeneration;
+    g_watcherStatus = g_watchEnabled ? WatcherStatus::EnabledPendingRoot : WatcherStatus::Disabled;
+}
+
+void StartWatcherForPublishedRoot()
+{
+    if (!g_watchEnabled) {
+        StopActiveWatcher();
+        return;
+    }
+
+    DirectoryNode* root = RootDirectory();
+    if (!root) {
+        StopActiveWatcher();
+        return;
+    }
+
+    const std::wstring rootPath = NormalizeRootPath(root->FullPath());
+    if (rootPath.empty()) {
+        StopActiveWatcher();
+        g_watcherStatus = WatcherStatus::Unavailable;
+        g_scanStatus = L"Filesystem watch unavailable.";
+        return;
+    }
+
+    if (IsDirectoryWatcherRunning() && DirectoryIndexKey(rootPath) == DirectoryIndexKey(g_activeWatcherRoot)) {
+        g_watcherStatus = WatcherStatus::WatchingActiveRoot;
+        return;
+    }
+
+    StopDirectoryWatcher();
+    g_activeWatcherRoot = rootPath;
+    const unsigned long watcherGeneration = ++g_activeWatcherGeneration;
+    if (StartDirectoryWatcher(gW.hWnd, WM_WATCHER_BATCH, rootPath, watcherGeneration)) {
+        g_watcherStatus = WatcherStatus::WatchingActiveRoot;
+    } else {
+        g_activeWatcherRoot.clear();
+        g_watcherStatus = WatcherStatus::Unavailable;
+        g_scanStatus = L"Filesystem watch unavailable.";
+    }
+}
+
+std::wstring WatcherEventAbsolutePath(const WatcherEventBatch& batch, const WatcherEventRecord& event)
+{
+    std::filesystem::path eventPath(batch.rootPath);
+    eventPath /= event.relativePath;
+    return NormalizeRootPath(eventPath.wstring());
+}
+
+void HandleWatcherBatch(WatcherEventBatch& batch)
+{
+    if (batch.generation != g_activeWatcherGeneration ||
+        DirectoryIndexKey(batch.rootPath) != DirectoryIndexKey(g_activeWatcherRoot)) {
+        return;
+    }
+
+    if (batch.runtimeFailure) {
+        StopDirectoryWatcher();
+        g_activeWatcherRoot.clear();
+        ++g_activeWatcherGeneration;
+        MarkRootDirectoryDirty();
+        g_watcherStatus = WatcherStatus::Unavailable;
+        g_scanStatus = L"Filesystem watch stopped; press F5 to rescan.";
+        drawScene();
+        return;
+    }
+
+    bool uncertain = batch.overflow || batch.malformed;
+    size_t markedCount = 0;
+    for (std::vector<WatcherEventRecord>::const_iterator event = batch.events.begin(); event != batch.events.end();
+         ++event) {
+        if (event->relativePath.empty()) {
+            MarkRootDirectoryDirty();
+            uncertain = true;
+            ++markedCount;
+            continue;
+        }
+
+        if (MarkNearestDirectoryDirtyFromPath(WatcherEventAbsolutePath(batch, *event))) {
+            ++markedCount;
+        } else {
+            MarkRootDirectoryDirty();
+            uncertain = true;
+            ++markedCount;
+        }
+    }
+
+    if (uncertain) {
+        MarkRootDirectoryDirty();
+    }
+
+    if (markedCount > 0 || uncertain) {
+        g_watcherStatus = WatcherStatus::Dirty;
+        g_scanStatus =
+            uncertain ? L"Filesystem changes uncertain; press F5 to rescan." : L"Filesystem changes detected.";
+        drawScene();
+    }
+}
 } // namespace
 
 // double gnStartAngle=0.;
 double pi = 3.141592654;
 bool gbCreate = FALSE;
 bool gbAnimate = FALSE;
-
-winmain gW;
 
 GLuint base;
 
@@ -727,6 +838,8 @@ void PublishScanResult(ScanResult& result)
     } else if (g_scanStatus == L"Scanning...") {
         g_scanStatus.clear();
     }
+
+    StartWatcherForPublishedRoot();
 }
 
 std::wstring CurrentStatusText()
@@ -956,6 +1069,20 @@ void manage_WM_COMPLETE(HWND hWnd, WPARAM wParam, LPARAM lParam)
 
     drawScene();
 }
+
+void manage_WM_WATCHER_BATCH(HWND hWnd, WPARAM wParam, LPARAM lParam)
+{
+    UNREFERENCED_PARAMETER(hWnd);
+    UNREFERENCED_PARAMETER(wParam);
+
+    std::unique_ptr<WatcherEventBatch> batch(reinterpret_cast<WatcherEventBatch*>(lParam));
+    if (!batch) {
+        return;
+    }
+
+    HandleWatcherBatch(*batch);
+}
+
 void manage_WM_SIZE(HWND hWnd, WPARAM wParam, LPARAM lParam)
 {
     RECT rect;
@@ -1085,6 +1212,9 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
     case WM_COMPLETE:
         manage_WM_COMPLETE(hWnd, wParam, lParam);
         break;
+    case WM_WATCHER_BATCH:
+        manage_WM_WATCHER_BATCH(hWnd, wParam, lParam);
+        break;
 
     case WM_SIZE:
         if (gScanning && !gbCreate) {
@@ -1098,6 +1228,7 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
         break;
 
     case WM_CLOSE:
+        StopActiveWatcher();
         SupersedeActiveScan();
         if (gW.hRC) {
             wglDeleteContext(gW.hRC);
@@ -1112,6 +1243,7 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
         break;
 
     case WM_DESTROY:
+        StopActiveWatcher();
         SupersedeActiveScan();
         KillFont();
         if (gW.hRC) {

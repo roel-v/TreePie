@@ -163,6 +163,7 @@
     <ClInclude Include="RadialLayout.h" />
     <ClInclude Include="resource.h" />
     <ClInclude Include="Utf8.h" />
+    <ClInclude Include="Watcher.h" />
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="resource.rc" />
