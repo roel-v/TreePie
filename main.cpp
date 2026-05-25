@@ -71,13 +71,25 @@ void mb_log(const char*);
 namespace {
 struct StartupRootResult {
     bool shouldOpenPicker;
+    bool watchEnabled;
     std::wstring root;
     std::wstring warning;
 };
 
 struct ParsedCommandLine {
+    bool watchEnabled;
     std::vector<std::wstring> scanRoots;
     std::wstring warning;
+};
+
+enum class WatcherStatus {
+    Disabled,
+    EnabledPendingRoot,
+    WatchingActiveRoot,
+    Unavailable,
+    Dirty,
+    Cooldown,
+    Suppressed
 };
 
 enum class ScanRequestKind {
@@ -194,8 +206,10 @@ ParsedCommandLine ParseCommandLine()
 
     LocalFree(arguments);
 
+    bool watchEnabled = false;
     po::options_description options("TreePie options");
-    options.add_options()("scan-root", po::wvalue<std::vector<std::wstring>>(), "directory to scan");
+    options.add_options()("watch", po::bool_switch(&watchEnabled), "enable filesystem watch mode")(
+        "scan-root", po::wvalue<std::vector<std::wstring>>(), "directory to scan");
 
     po::positional_options_description positional;
     positional.add("scan-root", -1);
@@ -208,6 +222,7 @@ ParsedCommandLine ParseCommandLine()
         if (parsed.count("scan-root") != 0) {
             result.scanRoots = parsed["scan-root"].as<std::vector<std::wstring>>();
         }
+        result.watchEnabled = watchEnabled;
     } catch (const po::error&) {
         result.warning = L"Invalid command line; choose a folder to scan.";
     }
@@ -225,6 +240,7 @@ StartupRootResult ResolveStartupRoot()
         result.warning = parsed.warning;
         return result;
     }
+    result.watchEnabled = parsed.watchEnabled;
 
     if (parsed.scanRoots.empty()) {
         return result;
@@ -259,11 +275,55 @@ HANDLE ghThread = 0;
 bool gScanning = false;
 unsigned long g_activeScanGeneration = 0;
 std::wstring g_scanStatus;
+bool g_watchEnabled = false;
+WatcherStatus g_watcherStatus = WatcherStatus::Disabled;
 ScanRequestKind g_activeScanKind = ScanRequestKind::FullRoot;
 std::shared_ptr<std::atomic_bool> g_activeCancelFlag;
 
 namespace {
 std::unordered_map<std::wstring, DirectoryNode*> g_directoryPathIndex;
+
+void SetWatchMode(bool enabled)
+{
+    g_watchEnabled = enabled;
+    g_watcherStatus = enabled ? WatcherStatus::EnabledPendingRoot : WatcherStatus::Disabled;
+}
+
+std::wstring WatcherStatusText()
+{
+    if (!g_watchEnabled && g_watcherStatus == WatcherStatus::Disabled) {
+        return std::wstring();
+    }
+
+    switch (g_watcherStatus) {
+    case WatcherStatus::Disabled:
+        return L"watch: disabled";
+    case WatcherStatus::EnabledPendingRoot:
+        return L"watch: enabled (not active)";
+    case WatcherStatus::WatchingActiveRoot:
+        return L"watch: active";
+    case WatcherStatus::Unavailable:
+        return L"watch: unavailable";
+    case WatcherStatus::Dirty:
+        return L"watch: dirty";
+    case WatcherStatus::Cooldown:
+        return L"watch: cooldown";
+    case WatcherStatus::Suppressed:
+        return L"watch: suppressed";
+    }
+
+    return std::wstring();
+}
+
+void AppendStatusPart(std::wstring& status, const std::wstring& part)
+{
+    if (part.empty()) {
+        return;
+    }
+
+    status += L" - ";
+    status += part;
+}
 
 DirectoryNode* RootDirectory()
 {
@@ -611,10 +671,8 @@ std::wstring CurrentStatusText()
     }
     status += L"'";
 
-    if (!g_scanStatus.empty()) {
-        status += L" - ";
-        status += g_scanStatus;
-    }
+    AppendStatusPart(status, g_scanStatus);
+    AppendStatusPart(status, WatcherStatusText());
 
     return status;
 }
@@ -747,6 +805,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR lpCmdLin
     SendMessage(gW.hWnd, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(hSmallIcon));
 
     const StartupRootResult startupRoot = ResolveStartupRoot();
+    SetWatchMode(startupRoot.watchEnabled);
     g_scanStatus = startupRoot.warning;
     if (!startupRoot.root.empty()) {
         gW.commandLine = startupRoot.root;
@@ -907,6 +966,11 @@ void startup()
     if (!g_scanStatus.empty()) {
         const std::string scanStatus = W2U(g_scanStatus);
         glPrintCentered(0.8f, scanStatus.c_str());
+    }
+    const std::wstring watchStatus = WatcherStatusText();
+    if (!watchStatus.empty()) {
+        const std::string watchStatusUtf8 = W2U(watchStatus);
+        glPrintCentered(0.6f, watchStatusUtf8.c_str());
     }
     glPopMatrix();
     glFlush();
