@@ -4,7 +4,9 @@
 #include <memory>
 #include <utility>
 
-DirectoryNode::DirectoryNode() : parent_(0), size_(0), startAngle_(0.0), sweepAngle_(360.0), step_(1), activityTime_(0)
+DirectoryNode::DirectoryNode()
+    : parent_(0), size_(0), startAngle_(0.0), sweepAngle_(360.0), step_(1), activityTime_(0),
+      directDirty_(false), aggregateDirty_(false)
 {
 }
 
@@ -17,6 +19,7 @@ void DirectoryNode::ClearChildren()
 {
     children_.clear();
     size_ = 0;
+    aggregateDirty_ = false;
 }
 
 DirectoryNode* DirectoryNode::AddChild()
@@ -172,4 +175,38 @@ void DirectoryNode::SetActivity()
 time_t DirectoryNode::ActivityTime() const
 {
     return activityTime_;
+}
+
+void DirectoryNode::SetDirectDirty(bool dirty)
+{
+    directDirty_ = dirty;
+}
+
+bool DirectoryNode::IsDirectDirty() const
+{
+    return directDirty_;
+}
+
+void DirectoryNode::SetAggregateDirty(bool dirty)
+{
+    aggregateDirty_ = dirty;
+}
+
+bool DirectoryNode::IsAggregateDirty() const
+{
+    return aggregateDirty_;
+}
+
+void DirectoryNode::ClearDirtyRecursive()
+{
+    directDirty_ = false;
+    aggregateDirty_ = false;
+
+    const size_t childCount = ChildCount();
+    for (size_t index = 0; index < childCount; ++index) {
+        DirectoryNode* child = ChildAt(index);
+        if (child) {
+            child->ClearDirtyRecursive();
+        }
+    }
 }

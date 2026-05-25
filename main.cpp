@@ -442,6 +442,70 @@ DirectoryNode* CommonKnownAncestor(DirectoryNode* left, DirectoryNode* right)
 
     return 0;
 }
+
+bool RecomputeAggregateDirtyState(DirectoryNode& node)
+{
+    bool descendantDirty = false;
+    const size_t childCount = node.ChildCount();
+    for (size_t index = 0; index < childCount; ++index) {
+        DirectoryNode* child = node.ChildAt(index);
+        if (child && RecomputeAggregateDirtyState(*child)) {
+            descendantDirty = true;
+        }
+    }
+
+    node.SetAggregateDirty(descendantDirty);
+    return node.IsDirectDirty() || descendantDirty;
+}
+
+void RefreshAggregateDirtyState()
+{
+    DirectoryNode* root = RootDirectory();
+    if (root) {
+        RecomputeAggregateDirtyState(*root);
+    }
+}
+
+void MarkDirectoryDirectDirty(DirectoryNode* directory)
+{
+    if (!directory) {
+        return;
+    }
+
+    directory->SetDirectDirty(true);
+    for (DirectoryNode* ancestor = directory->Parent(); ancestor; ancestor = ancestor->Parent()) {
+        ancestor->SetAggregateDirty(true);
+    }
+}
+
+bool MarkNearestDirectoryDirtyFromPath(const std::wstring& path)
+{
+    DirectoryNode* directory = FindNearestIndexedDirectory(path);
+    if (!directory) {
+        return false;
+    }
+
+    MarkDirectoryDirectDirty(directory);
+    return true;
+}
+
+void ClearDirtySubtree(DirectoryNode* directory)
+{
+    if (!directory) {
+        return;
+    }
+
+    directory->ClearDirtyRecursive();
+    RefreshAggregateDirtyState();
+}
+
+void ClearAllDirtyState()
+{
+    DirectoryNode* root = RootDirectory();
+    if (root) {
+        root->ClearDirtyRecursive();
+    }
+}
 } // namespace
 
 // double gnStartAngle=0.;
@@ -595,6 +659,7 @@ bool ApplyKnownDirectoryDelete(DirectoryNode* targetDirectory)
 
     parent->SortChildrenBySize();
     RebuildDirectoryPathIndex();
+    RefreshAggregateDirtyState();
     g_scanStatus = L"Removed cached directory.";
     drawScene();
     return true;
@@ -645,6 +710,7 @@ void PublishScanResult(ScanResult& result)
         }
 
         RebuildDirectoryPathIndex();
+        RefreshAggregateDirtyState();
         g_scanStatus = L"Subtree refreshed.";
         return;
     }
@@ -653,6 +719,7 @@ void PublishScanResult(ScanResult& result)
     g_currentDirectory = RootDirectory();
     g_foundDirectory = 0;
     RebuildDirectoryPathIndex();
+    ClearAllDirtyState();
     gbCreate = true;
 
     if (!result.status.empty()) {
@@ -1099,6 +1166,32 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
                 DirectoryNode* targetDirectory = g_foundDirectory ? g_foundDirectory : g_currentDirectory;
                 if (targetDirectory) {
                     StartSubtreeScanFromPath(targetDirectory->FullPath());
+                }
+                break;
+            }
+            break;
+
+        case 'D':
+            if ((GetKeyState(VK_CONTROL) & 0x8000) && (GetKeyState(VK_SHIFT) & 0x8000)) {
+                DirectoryNode* targetDirectory = g_foundDirectory ? g_foundDirectory : g_currentDirectory;
+                if (targetDirectory) {
+                    if (!MarkNearestDirectoryDirtyFromPath(targetDirectory->FullPath())) {
+                        MarkDirectoryDirectDirty(targetDirectory);
+                    }
+                    g_scanStatus = L"Marked cached directory stale.";
+                    drawScene();
+                }
+                break;
+            }
+            break;
+
+        case 'C':
+            if ((GetKeyState(VK_CONTROL) & 0x8000) && (GetKeyState(VK_SHIFT) & 0x8000)) {
+                DirectoryNode* targetDirectory = g_foundDirectory ? g_foundDirectory : g_currentDirectory;
+                if (targetDirectory) {
+                    ClearDirtySubtree(targetDirectory);
+                    g_scanStatus = L"Cleared cached stale state.";
+                    drawScene();
                 }
                 break;
             }

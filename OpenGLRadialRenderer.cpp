@@ -53,6 +53,30 @@ void GetColor(const DirectoryNode& node, bool lit, int& r, int& g, int& b)
         b = 10;
     }
 }
+
+int DirtyTintComponent(int component, int gray, int componentWeight, int grayWeight, int whiteWeight)
+{
+    return (component * componentWeight + gray * grayWeight + 255 * whiteWeight) /
+           (componentWeight + grayWeight + whiteWeight);
+}
+
+void ApplyDirtyTint(const DirectoryNode& node, int& r, int& g, int& b)
+{
+    if (!node.IsDirectDirty() && !node.IsAggregateDirty()) {
+        return;
+    }
+
+    const int gray = (r + g + b) / 3;
+    if (node.IsDirectDirty()) {
+        r = DirtyTintComponent(r, gray, 1, 2, 3);
+        g = DirtyTintComponent(g, gray, 1, 2, 3);
+        b = DirtyTintComponent(b, gray, 1, 2, 3);
+    } else {
+        r = DirtyTintComponent(r, gray, 4, 1, 1);
+        g = DirtyTintComponent(g, gray, 4, 1, 1);
+        b = DirtyTintComponent(b, gray, 4, 1, 1);
+    }
+}
 } // namespace
 
 void OpenGLRadialRenderer::StatusMessage(DirectoryNode& node, const char* message, const char* centerMessage)
@@ -121,6 +145,9 @@ void OpenGLRadialRenderer::DrawSector(DirectoryNode& node, double startAngle, do
     int g;
     int b;
     GetColor(node, lit, r, g, b);
+    if (!lit) {
+        ApplyDirtyTint(node, r, g, b);
+    }
 
     gluQuadricDrawStyle(quadObj, GLU_SILHOUETTE);
     int redComponent = static_cast<int>(10 - (time(0) - node.ActivityTime()));

@@ -44,6 +44,12 @@ public:
     void SetActivity();
     time_t ActivityTime() const;
 
+    void SetDirectDirty(bool dirty);
+    bool IsDirectDirty() const;
+    void SetAggregateDirty(bool dirty);
+    bool IsAggregateDirty() const;
+    void ClearDirtyRecursive();
+
 private:
     std::vector<std::unique_ptr<DirectoryNode>> children_;
     DirectoryNode* parent_;
@@ -53,4 +59,6 @@ private:
     double sweepAngle_;
     int step_;
     time_t activityTime_;
+    bool directDirty_;
+    bool aggregateDirty_;
 };
