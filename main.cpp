@@ -136,9 +136,12 @@ struct ScanResult {
 struct RefreshScheduler {
     RefreshSchedulerState state;
     std::deque<ULONGLONG> eventTicks;
+    std::vector<std::wstring> pendingRepairPaths;
     unsigned long dirtyGeneration;
     int cooldownLevel;
     ULONGLONG quietUntilTick;
+    bool uncertainDirty;
+    bool repairOverflow;
     std::wstring suppressionReason;
 };
 
@@ -285,6 +288,7 @@ StartupRootResult ResolveStartupRoot()
 
 DirectoryNode* RootDirectory();
 void RebuildDirectoryPathIndex();
+bool StartSubtreeScan(DirectoryNode* targetDirectory);
 bool ApplyKnownDirectoryDelete(DirectoryNode* targetDirectory, const std::wstring& status, bool redraw);
 } // namespace
 
@@ -301,7 +305,8 @@ bool g_watchEnabled = false;
 WatcherStatus g_watcherStatus = WatcherStatus::Disabled;
 unsigned long g_activeWatcherGeneration = 0;
 std::wstring g_activeWatcherRoot;
-RefreshScheduler g_refreshScheduler = {RefreshSchedulerState::Idle, std::deque<ULONGLONG>(), 0, 0, 0, std::wstring()};
+RefreshScheduler g_refreshScheduler = {RefreshSchedulerState::Idle, std::deque<ULONGLONG>(), std::vector<std::wstring>(),
+                                       0, 0, 0, false, false, std::wstring()};
 ScanRequestKind g_activeScanKind = ScanRequestKind::FullRoot;
 std::shared_ptr<std::atomic_bool> g_activeCancelFlag;
 winmain gW;
@@ -314,6 +319,7 @@ const size_t kSchedulerStormEventThreshold = 20;
 const ULONGLONG kSchedulerPendingQuietMilliseconds = 2000;
 const ULONGLONG kSchedulerFirstCooldownMilliseconds = 30000;
 const ULONGLONG kSchedulerSecondCooldownMilliseconds = 120000;
+const size_t kMaxPartialRepairsPerCycle = 1;
 
 void SetWatchMode(bool enabled)
 {
@@ -605,10 +611,50 @@ void MarkRootDirectoryDirty()
     MarkDirectoryDirectDirty(RootDirectory());
 }
 
+void MarkSchedulerUncertainDirty()
+{
+    g_refreshScheduler.uncertainDirty = true;
+    g_refreshScheduler.pendingRepairPaths.clear();
+}
+
 bool TreeHasDirtyState()
 {
     DirectoryNode* root = RootDirectory();
     return root && (root->IsDirectDirty() || root->IsAggregateDirty());
+}
+
+bool QueuePartialRepairCandidate(DirectoryNode* directory)
+{
+    if (!directory || directory == RootDirectory() || g_refreshScheduler.uncertainDirty ||
+        g_refreshScheduler.repairOverflow) {
+        return false;
+    }
+
+    const std::wstring candidateKey = DirectoryIndexKey(directory->FullPath());
+    for (std::vector<std::wstring>::const_iterator existing = g_refreshScheduler.pendingRepairPaths.begin();
+         existing != g_refreshScheduler.pendingRepairPaths.end(); ++existing) {
+        if (IsSameOrDescendantPath(candidateKey, *existing)) {
+            return true;
+        }
+    }
+
+    for (std::vector<std::wstring>::iterator existing = g_refreshScheduler.pendingRepairPaths.begin();
+         existing != g_refreshScheduler.pendingRepairPaths.end();) {
+        if (IsSameOrDescendantPath(*existing, candidateKey)) {
+            existing = g_refreshScheduler.pendingRepairPaths.erase(existing);
+        } else {
+            ++existing;
+        }
+    }
+
+    if (g_refreshScheduler.pendingRepairPaths.size() >= kMaxPartialRepairsPerCycle) {
+        g_refreshScheduler.pendingRepairPaths.clear();
+        g_refreshScheduler.repairOverflow = true;
+        return false;
+    }
+
+    g_refreshScheduler.pendingRepairPaths.push_back(candidateKey);
+    return true;
 }
 
 void PruneSchedulerEventTicks(ULONGLONG now)
@@ -644,7 +690,10 @@ void EnterSchedulerSuppression(const std::wstring& reason)
 {
     g_refreshScheduler.state = RefreshSchedulerState::Suppressed;
     g_refreshScheduler.eventTicks.clear();
+    g_refreshScheduler.pendingRepairPaths.clear();
     g_refreshScheduler.quietUntilTick = 0;
+    g_refreshScheduler.uncertainDirty = true;
+    g_refreshScheduler.repairOverflow = false;
     g_refreshScheduler.suppressionReason = reason;
     g_watcherStatus = WatcherStatus::Suppressed;
     g_scanStatus = reason.empty() ? L"Auto refresh paused; press F5 to rescan." : reason;
@@ -661,7 +710,9 @@ void EnterSchedulerCooldown(ULONGLONG now)
     ++g_refreshScheduler.cooldownLevel;
     g_refreshScheduler.state = RefreshSchedulerState::Cooldown;
     g_refreshScheduler.eventTicks.clear();
+    g_refreshScheduler.pendingRepairPaths.clear();
     g_refreshScheduler.quietUntilTick = now + CurrentCooldownMilliseconds();
+    g_refreshScheduler.uncertainDirty = true;
     g_watcherStatus = WatcherStatus::Cooldown;
     g_scanStatus = L"Filesystem churn detected; refresh cooldown active.";
     ScheduleRefreshSchedulerTimer(now);
@@ -712,13 +763,63 @@ bool AccountWatcherBatchForScheduler(const WatcherEventBatch& batch)
     return true;
 }
 
+bool TryStartPendingPartialRefresh()
+{
+    if (gScanning || g_refreshScheduler.state != RefreshSchedulerState::Pending) {
+        return false;
+    }
+
+    if (g_refreshScheduler.uncertainDirty || g_refreshScheduler.repairOverflow) {
+        g_refreshScheduler.pendingRepairPaths.clear();
+        g_scanStatus = g_refreshScheduler.repairOverflow ? L"Too many dirty directories; press F5 to rescan."
+                                                         : L"Filesystem changes uncertain; press F5 to rescan.";
+        return false;
+    }
+
+    std::vector<DirectoryNode*> repairTargets;
+    for (std::vector<std::wstring>::const_iterator path = g_refreshScheduler.pendingRepairPaths.begin();
+         path != g_refreshScheduler.pendingRepairPaths.end(); ++path) {
+        DirectoryNode* target = FindIndexedDirectory(*path);
+        if (!target || target == RootDirectory()) {
+            MarkSchedulerUncertainDirty();
+            g_scanStatus = L"Filesystem changes uncertain; press F5 to rescan.";
+            return false;
+        }
+
+        repairTargets.push_back(target);
+    }
+
+    if (repairTargets.empty()) {
+        return false;
+    }
+    if (repairTargets.size() > kMaxPartialRepairsPerCycle) {
+        g_refreshScheduler.pendingRepairPaths.clear();
+        g_refreshScheduler.repairOverflow = true;
+        g_scanStatus = L"Too many dirty directories; press F5 to rescan.";
+        return false;
+    }
+
+    DirectoryNode* target = repairTargets.front();
+    g_refreshScheduler.pendingRepairPaths.clear();
+    if (StartSubtreeScan(target)) {
+        return true;
+    }
+
+    MarkSchedulerUncertainDirty();
+    g_scanStatus = L"Could not start partial refresh; press F5 to rescan.";
+    return false;
+}
+
 void ResetRefreshSchedulerAfterFullPublish()
 {
     g_refreshScheduler.state = RefreshSchedulerState::Idle;
     g_refreshScheduler.eventTicks.clear();
+    g_refreshScheduler.pendingRepairPaths.clear();
     g_refreshScheduler.dirtyGeneration = 0;
     g_refreshScheduler.cooldownLevel = 0;
     g_refreshScheduler.quietUntilTick = 0;
+    g_refreshScheduler.uncertainDirty = false;
+    g_refreshScheduler.repairOverflow = false;
     g_refreshScheduler.suppressionReason.clear();
     KillRefreshSchedulerTimer();
 }
@@ -750,10 +851,17 @@ void HandleRefreshSchedulerTimer()
             return;
         }
 
+        if (g_refreshScheduler.state == RefreshSchedulerState::Pending && TryStartPendingPartialRefresh()) {
+            drawScene();
+            return;
+        }
+
         g_refreshScheduler.state = RefreshSchedulerState::Idle;
         g_refreshScheduler.quietUntilTick = 0;
         g_watcherStatus = WatcherStatus::Dirty;
-        g_scanStatus = L"Filesystem changes detected.";
+        if (g_scanStatus.empty()) {
+            g_scanStatus = L"Filesystem changes detected.";
+        }
         KillRefreshSchedulerTimer();
         drawScene();
         return;
@@ -788,13 +896,66 @@ bool SchedulerAllowsKnownDeleteRepair()
     return false;
 }
 
+bool IsWatcherRenameAction(DWORD action)
+{
+    return action == FILE_ACTION_RENAMED_OLD_NAME || action == FILE_ACTION_RENAMED_NEW_NAME;
+}
+
+bool QueuePartialRepairCandidateForWatcherEvent(const WatcherEventRecord& event, const std::wstring& eventPath)
+{
+    if (event.relativePath.empty() || IsWatcherRenameAction(event.action)) {
+        MarkSchedulerUncertainDirty();
+        return false;
+    }
+
+    DirectoryNode* indexedDirectory = FindIndexedDirectory(eventPath);
+    if (event.action == FILE_ACTION_REMOVED && indexedDirectory) {
+        MarkSchedulerUncertainDirty();
+        return false;
+    }
+
+    DirectoryNode* repairTarget = FindNearestIndexedDirectory(eventPath);
+    if (!repairTarget || repairTarget == RootDirectory()) {
+        MarkSchedulerUncertainDirty();
+        return false;
+    }
+
+    if (!QueuePartialRepairCandidate(repairTarget)) {
+        MarkSchedulerUncertainDirty();
+        return false;
+    }
+
+    return true;
+}
+
 void NoteCheapRepairCompleted()
 {
     if (g_refreshScheduler.state == RefreshSchedulerState::Pending) {
         g_refreshScheduler.state = RefreshSchedulerState::Idle;
         g_refreshScheduler.quietUntilTick = 0;
+        g_refreshScheduler.pendingRepairPaths.clear();
         KillRefreshSchedulerTimer();
     }
+}
+
+void NoteSubtreeRefreshPublishedForScheduler()
+{
+    if (g_refreshScheduler.state != RefreshSchedulerState::Refreshing) {
+        return;
+    }
+
+    const ULONGLONG now = SchedulerNow();
+    if (!g_refreshScheduler.pendingRepairPaths.empty() && !g_refreshScheduler.uncertainDirty &&
+        !g_refreshScheduler.repairOverflow) {
+        g_refreshScheduler.state = RefreshSchedulerState::Pending;
+        g_refreshScheduler.quietUntilTick = now + kSchedulerPendingQuietMilliseconds;
+        ScheduleRefreshSchedulerTimer(now);
+        return;
+    }
+
+    g_refreshScheduler.state = RefreshSchedulerState::Idle;
+    g_refreshScheduler.quietUntilTick = 0;
+    KillRefreshSchedulerTimer();
 }
 
 void StopActiveWatcher()
@@ -929,6 +1090,7 @@ void HandleWatcherBatch(WatcherEventBatch& batch)
 
     if (!mapSpecificEvents) {
         MarkRootDirectoryDirty();
+        MarkSchedulerUncertainDirty();
         uncertain = true;
         markedCount = 1;
     } else {
@@ -936,17 +1098,24 @@ void HandleWatcherBatch(WatcherEventBatch& batch)
              ++event) {
             if (event->relativePath.empty()) {
                 MarkRootDirectoryDirty();
+                MarkSchedulerUncertainDirty();
                 uncertain = true;
                 ++markedCount;
                 continue;
             }
 
-            if (MarkNearestDirectoryDirtyFromPath(WatcherEventAbsolutePath(batch, *event))) {
+            const std::wstring eventPath = WatcherEventAbsolutePath(batch, *event);
+            if (MarkNearestDirectoryDirtyFromPath(eventPath)) {
                 ++markedCount;
             } else {
                 MarkRootDirectoryDirty();
+                MarkSchedulerUncertainDirty();
                 uncertain = true;
                 ++markedCount;
+            }
+
+            if (!QueuePartialRepairCandidateForWatcherEvent(*event, eventPath)) {
+                uncertain = true;
             }
         }
 
@@ -1146,7 +1315,22 @@ void PublishScanResult(ScanResult& result)
 {
     if (result.kind == ScanRequestKind::Subtree) {
         if (result.targetMissing || !result.root) {
-            ApplyKnownDirectoryDeleteFromPath(result.targetPath);
+            DirectoryNode* target = FindIndexedDirectory(result.targetPath);
+            if (target && target != RootDirectory()) {
+                ApplyKnownDirectoryDelete(target, L"Removed missing refreshed directory.", false);
+                NoteSubtreeRefreshPublishedForScheduler();
+                drawScene();
+            } else {
+                if (!MarkNearestDirectoryDirtyFromPath(result.targetPath)) {
+                    MarkRootDirectoryDirty();
+                }
+                MarkSchedulerUncertainDirty();
+                g_refreshScheduler.state = RefreshSchedulerState::Idle;
+                g_refreshScheduler.quietUntilTick = 0;
+                KillRefreshSchedulerTimer();
+                g_watcherStatus = WatcherStatus::Dirty;
+                g_scanStatus = L"Partial refresh failed; press F5 to rescan.";
+            }
             return;
         }
 
@@ -1179,6 +1363,7 @@ void PublishScanResult(ScanResult& result)
         RebuildDirectoryPathIndex();
         RefreshAggregateDirtyState();
         g_scanStatus = L"Subtree refreshed.";
+        NoteSubtreeRefreshPublishedForScheduler();
         return;
     }
 

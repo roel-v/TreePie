@@ -210,3 +210,46 @@ Not manually verified:
 - Trigger known delete during cooldown and confirm it can apply.
 - Trigger known delete during suppression and confirm it only marks dirty/status.
 - Test mixed delete/recreate batches and confirm no unsafe mutation occurs.
+
+## Phase 6
+
+Implemented bounded automatic partial refresh for quiet watcher changes.
+
+Code changes:
+
+- `main.cpp`
+  - Added pending partial-repair candidate tracking to the refresh scheduler.
+  - Queues at most one coalesced non-root subtree repair target per quiet cycle.
+  - Coalesces descendant dirty paths under an already queued ancestor.
+  - Maps quiet file, new child, unknown child, and size-change events to the nearest indexed non-root parent.
+  - Starts the queued subtree scan only after the pending quiet timer expires.
+  - Keeps one active scan/refresh at a time by reusing the existing subtree scan request path and cooperative
+    cancellation/generation checks.
+  - Blocks automatic expensive repair during cooldown, suppression, active scans, root-level changes, rename events,
+    overflow/malformed batches, known-directory delete ambiguity, or too many independent dirty targets.
+  - Treats ambiguous or unbounded cases as dirty/manual and shows `F5` recovery status instead of starting a full root
+    scan.
+  - On successful subtree publish, leaves unrelated dirty state intact and returns the scheduler to idle or back to
+    pending if new repair candidates arrived while the scan was running.
+  - On missing/failed subtree publish, keeps stale state and manual recovery status instead of surprise-starting a full
+    root rescan.
+
+Verification:
+
+- Debug compile target passed with the installed VS 2022 `v143` toolset override:
+  `MSBuild.exe TreePie.vcxproj /t:ClCompile /p:Configuration=Debug /p:Platform=x64 /p:PlatformToolset=v143 /m`
+- Release compile target passed with the installed VS 2022 `v143` toolset override:
+  `MSBuild.exe TreePie.vcxproj /t:ClCompile /p:Configuration=Release /p:Platform=x64 /p:PlatformToolset=v143 /m`
+
+Full build limitation:
+
+- Full builds are still limited by the local `v143`/project `v145` and current vcpkg `vc145` mismatch documented in
+  phase 1.
+
+Not manually verified:
+
+- In a quiet watched root, create, resize, and delete files under a known parent and confirm nearest-parent repair.
+- Confirm dirty state clears only for repaired subtrees.
+- Trigger a storm and confirm expensive repair is blocked by cooldown/suppression.
+- Press `F5` while a repair is pending/running and confirm manual refresh wins.
+- Confirm ambiguous rename still marks dirty and waits for manual recovery.
