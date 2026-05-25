@@ -1,0 +1,61 @@
+#pragma once
+
+#include "DirectoryNode.h"
+
+#include <windows.h>
+
+#include <atomic>
+#include <memory>
+#include <string>
+
+enum class ScanRequestKind {
+    FullRoot,
+    Subtree
+};
+
+struct ScanRequest {
+    ScanRequestKind kind;
+    unsigned long generation;
+    std::wstring rootPath;
+    std::wstring targetPath;
+    std::wstring targetParentPath;
+    std::wstring displayName;
+    INT64 oldTargetSize;
+    std::shared_ptr<std::atomic_bool> cancelFlag;
+};
+
+struct ScanResult {
+    ScanRequestKind kind;
+    unsigned long generation;
+    std::unique_ptr<DirectoryNode> root;
+    std::wstring rootPath;
+    std::wstring targetPath;
+    std::wstring targetParentPath;
+    std::wstring status;
+    INT64 oldTargetSize;
+    bool targetMissing;
+    bool canceled;
+};
+
+class ScanCoordinator {
+public:
+    ScanCoordinator();
+    ~ScanCoordinator();
+
+    ScanCoordinator(const ScanCoordinator&) = delete;
+    ScanCoordinator& operator=(const ScanCoordinator&) = delete;
+
+    bool IsScanning() const;
+    bool IsCurrentResult(const ScanResult& result) const;
+    bool Start(std::unique_ptr<ScanRequest> request, LPTHREAD_START_ROUTINE worker);
+    void Supersede();
+    void CompleteCurrent();
+
+private:
+    void CloseThreadHandle();
+
+    HANDLE thread_;
+    bool scanning_;
+    unsigned long activeGeneration_;
+    std::shared_ptr<std::atomic_bool> activeCancelFlag_;
+};

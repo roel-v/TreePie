@@ -26,13 +26,13 @@ Copyright (c) 2001/2009, Marco Borgna (mailto:borgna.marco@gmail.com)
 #include "OpenGLRadialRenderer.h"
 #include "PathUtils.h"
 #include "RadialLayout.h"
+#include "ScanCoordinator.h"
 #include "Utf8.h"
 #include "resource.h"
 #include "main.h"        // Classi di winmain
 #include "OpenfileBox.h" // Classi di winmain
 #include "Watcher.h"
 
-#include <atomic>
 #include <deque>
 #include <filesystem>
 #include <memory>
@@ -89,35 +89,6 @@ enum class RefreshSchedulerState {
     Suppressed
 };
 
-enum class ScanRequestKind {
-    FullRoot,
-    Subtree
-};
-
-struct ScanRequest {
-    ScanRequestKind kind;
-    unsigned long generation;
-    std::wstring rootPath;
-    std::wstring targetPath;
-    std::wstring targetParentPath;
-    std::wstring displayName;
-    INT64 oldTargetSize;
-    std::shared_ptr<std::atomic_bool> cancelFlag;
-};
-
-struct ScanResult {
-    ScanRequestKind kind;
-    unsigned long generation;
-    std::unique_ptr<DirectoryNode> root;
-    std::wstring rootPath;
-    std::wstring targetPath;
-    std::wstring targetParentPath;
-    std::wstring status;
-    INT64 oldTargetSize;
-    bool targetMissing;
-    bool canceled;
-};
-
 struct RefreshScheduler {
     RefreshSchedulerState state;
     std::deque<ULONGLONG> eventTicks;
@@ -141,9 +112,7 @@ DirectoryNode* g_foundDirectory = 0;
 DirectoryNode* g_currentDirectory = g_directoryModel.Root();
 DirectoryScanner g_directoryScanner;
 OpenGLRadialRenderer g_radialRenderer;
-HANDLE ghThread = 0;
-bool gScanning = false;
-unsigned long g_activeScanGeneration = 0;
+ScanCoordinator g_scanCoordinator;
 std::wstring g_scanStatus;
 bool g_watchEnabled = false;
 WatcherStatus g_watcherStatus = WatcherStatus::Disabled;
@@ -151,8 +120,6 @@ unsigned long g_activeWatcherGeneration = 0;
 std::wstring g_activeWatcherRoot;
 RefreshScheduler g_refreshScheduler = {RefreshSchedulerState::Idle, std::deque<ULONGLONG>(), std::vector<std::wstring>(),
                                        0, 0, 0, false, false, std::wstring()};
-ScanRequestKind g_activeScanKind = ScanRequestKind::FullRoot;
-std::shared_ptr<std::atomic_bool> g_activeCancelFlag;
 winmain gW;
 
 namespace {
@@ -264,6 +231,11 @@ std::wstring SchedulerStatusText()
     }
 
     return std::wstring();
+}
+
+bool IsScanning()
+{
+    return g_scanCoordinator.IsScanning();
 }
 
 DirectoryNode* RootDirectory()
@@ -473,7 +445,7 @@ void EnterSchedulerPending(ULONGLONG now)
         return;
     }
 
-    g_refreshScheduler.state = gScanning ? RefreshSchedulerState::Refreshing : RefreshSchedulerState::Pending;
+    g_refreshScheduler.state = IsScanning() ? RefreshSchedulerState::Refreshing : RefreshSchedulerState::Pending;
     g_refreshScheduler.quietUntilTick = now + kSchedulerPendingQuietMilliseconds;
     g_watcherStatus = WatcherStatus::Dirty;
     ScheduleRefreshSchedulerTimer(now);
@@ -506,7 +478,7 @@ bool AccountWatcherBatchForScheduler(const WatcherEventBatch& batch)
 
 bool TryStartPendingPartialRefresh()
 {
-    if (gScanning || g_refreshScheduler.state != RefreshSchedulerState::Pending) {
+    if (IsScanning() || g_refreshScheduler.state != RefreshSchedulerState::Pending) {
         return false;
     }
 
@@ -586,7 +558,7 @@ void HandleRefreshSchedulerTimer()
 
     if (g_refreshScheduler.state == RefreshSchedulerState::Pending ||
         g_refreshScheduler.state == RefreshSchedulerState::Refreshing) {
-        if (g_refreshScheduler.state == RefreshSchedulerState::Refreshing && gScanning) {
+        if (g_refreshScheduler.state == RefreshSchedulerState::Refreshing && IsScanning()) {
             g_refreshScheduler.quietUntilTick = now + kSchedulerPendingQuietMilliseconds;
             ScheduleRefreshSchedulerTimer(now);
             return;
@@ -620,7 +592,7 @@ void HandleRefreshSchedulerTimer()
 
 bool SchedulerAllowsKnownDeleteRepair()
 {
-    if (gScanning) {
+    if (IsScanning()) {
         return false;
     }
 
@@ -901,21 +873,9 @@ namespace {
 bool StartFullScan();
 bool StartSubtreeScan(DirectoryNode* targetDirectory);
 
-void CloseScanThreadHandle()
-{
-    if (ghThread) {
-        CloseHandle(ghThread);
-        ghThread = 0;
-    }
-}
-
 void SupersedeActiveScan()
 {
-    if (g_activeCancelFlag) {
-        g_activeCancelFlag->store(true);
-    }
-    CloseScanThreadHandle();
-    gScanning = false;
+    g_scanCoordinator.Supersede();
 }
 
 bool StartScanRequest(std::unique_ptr<ScanRequest> request, const std::wstring& status)
@@ -925,29 +885,15 @@ bool StartScanRequest(std::unique_ptr<ScanRequest> request, const std::wstring& 
         return false;
     }
 
-    SupersedeActiveScan();
-
-    request->generation = ++g_activeScanGeneration;
-    request->cancelFlag = std::make_shared<std::atomic_bool>(false);
-    g_activeCancelFlag = request->cancelFlag;
-    g_activeScanKind = request->kind;
     g_scanStatus = status;
     g_foundDirectory = 0;
-    gScanning = true;
-    NoteScanStartedForScheduler();
 
-    DWORD threadId = 0;
-    HANDLE thread = CreateThread(NULL, 0, createObjects, request.get(), 0, &threadId);
-    if (!thread) {
-        request->cancelFlag->store(true);
-        g_activeCancelFlag.reset();
-        gScanning = false;
+    if (!g_scanCoordinator.Start(std::move(request), createObjects)) {
         g_scanStatus = L"Could not start refresh.";
         return false;
     }
 
-    ghThread = thread;
-    request.release();
+    NoteScanStartedForScheduler();
     return true;
 }
 
@@ -1336,14 +1282,11 @@ void manage_WM_COMPLETE(HWND hWnd, WPARAM wParam, LPARAM lParam)
         return;
     }
 
-    const bool isCurrentResult = result->generation == g_activeScanGeneration && !result->canceled;
-    if (!isCurrentResult) {
+    if (!g_scanCoordinator.IsCurrentResult(*result)) {
         return;
     }
 
-    CloseScanThreadHandle();
-    gScanning = false;
-    g_activeCancelFlag.reset();
+    g_scanCoordinator.CompleteCurrent();
     const bool publishedFullRoot = result->kind == ScanRequestKind::FullRoot;
     PublishScanResult(*result);
 
@@ -1464,7 +1407,7 @@ void startup()
 
     SWAPBUFFERS;
 
-    if (!gScanning) {
+    if (!IsScanning()) {
         StartFullScan();
     }
 }
@@ -1481,11 +1424,11 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
         break;
 
     case WM_RBUTTONDOWN:
-        if (!gScanning) {
+        if (!IsScanning()) {
             manage_WM_LBUTTONDOWN(hWnd, wParam, lParam);
         }
 
-        if (!gScanning) {
+        if (!IsScanning()) {
             if (g_foundDirectory) {
                 const std::wstring directory = g_foundDirectory->FullPath();
                 ShellExecuteW(hWnd, L"explore", directory.c_str(), NULL, NULL, SW_SHOWNORMAL);
@@ -1517,7 +1460,7 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
         break;
 
     case WM_SIZE:
-        if (gScanning && !gbCreate) {
+        if (IsScanning() && !gbCreate) {
             RECT rect;
             GetClientRect(hWnd, &rect);
             resize(0, 0, rect.right, rect.bottom);
@@ -1562,7 +1505,7 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
         break;*/
 
     case WM_LBUTTONDBLCLK:
-        if (!gScanning) {
+        if (!IsScanning()) {
             manage_WM_LBUTTONDOWN(hWnd, wParam, lParam);
 
             if (g_foundDirectory && g_foundDirectory->Step() != 1) {
@@ -1579,7 +1522,7 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
         break;
 
     case WM_MOUSEMOVE:
-        if (!gScanning) {
+        if (!IsScanning()) {
             manage_WM_LBUTTONDOWN(hWnd, wParam, lParam);
         }
         break;
@@ -1641,7 +1584,7 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 #endif
 
         default:
-            if (!gScanning) {
+            if (!IsScanning()) {
                 switch (wParam) {
             case VK_LEFT:
 
