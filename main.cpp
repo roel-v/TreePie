@@ -27,6 +27,7 @@ Copyright (c) 2001/2009, Marco Borgna (mailto:borgna.marco@gmail.com)
 #include "PathUtils.h"
 #include "RadialLayout.h"
 #include "ScanCoordinator.h"
+#include "TreePieApp.h"
 #include "Utf8.h"
 #include "resource.h"
 #include "main.h"        // Classi di winmain
@@ -44,7 +45,7 @@ bool DrawSplash();
 /* Windows globals, defines, and prototypes */
 WCHAR szAppName[] = L"TreePie";
 
-#define SWAPBUFFERS SwapBuffers(gW.hDC)
+#define SWAPBUFFERS SwapBuffers(g_app.window.hDC)
 #define BLACK_INDEX 0
 #define WHITE_INDEX 1
 
@@ -72,43 +73,13 @@ DWORD WINAPI createObjects(LPVOID);
 void mb_log(const char*);
 
 namespace {
-enum class RefreshSchedulerState {
-    Idle,
-    Pending,
-    Refreshing,
-    Cooldown,
-    Suppressed
-};
-
-struct RefreshScheduler {
-    RefreshSchedulerState state;
-    std::deque<ULONGLONG> eventTicks;
-    std::vector<std::wstring> pendingRepairPaths;
-    unsigned long dirtyGeneration;
-    int cooldownLevel;
-    ULONGLONG quietUntilTick;
-    bool uncertainDirty;
-    bool repairOverflow;
-    std::wstring suppressionReason;
-};
-
 DirectoryNode* RootDirectory();
 void RebuildDirectoryPathIndex();
 bool StartSubtreeScan(DirectoryNode* targetDirectory);
 bool ApplyKnownDirectoryDelete(DirectoryNode* targetDirectory, const std::wstring& status, bool redraw);
 } // namespace
 
-DirectoryModel g_directoryModel;
-DirectoryNode* g_foundDirectory = 0;
-DirectoryNode* g_currentDirectory = g_directoryModel.Root();
-DirectoryScanner g_directoryScanner;
-OpenGLRadialRenderer g_radialRenderer;
-ScanCoordinator g_scanCoordinator;
-std::wstring g_scanStatus;
-WatchCoordinator g_watchCoordinator;
-RefreshScheduler g_refreshScheduler = {RefreshSchedulerState::Idle, std::deque<ULONGLONG>(), std::vector<std::wstring>(),
-                                       0, 0, 0, false, false, std::wstring()};
-winmain gW;
+TreePieApp g_app;
 
 namespace {
 const ULONGLONG kSchedulerWindowMilliseconds = 10000;
@@ -120,22 +91,22 @@ const size_t kMaxPartialRepairsPerCycle = 1;
 
 void SetWatchMode(bool enabled)
 {
-    g_watchCoordinator.SetEnabled(enabled);
+    g_app.watchCoordinator.SetEnabled(enabled);
 }
 
 bool IsWatchEnabled()
 {
-    return g_watchCoordinator.IsEnabled();
+    return g_app.watchCoordinator.IsEnabled();
 }
 
 void SetWatcherStatus(WatcherStatus status)
 {
-    g_watchCoordinator.SetStatus(status);
+    g_app.watchCoordinator.SetStatus(status);
 }
 
 std::wstring WatcherStatusText()
 {
-    return g_watchCoordinator.StatusText();
+    return g_app.watchCoordinator.StatusText();
 }
 
 void AppendStatusPart(std::wstring& status, const std::wstring& part)
@@ -163,34 +134,34 @@ std::wstring FormatSeconds(ULONGLONG milliseconds)
 
 void KillRefreshSchedulerTimer()
 {
-    if (gW.hWnd) {
-        KillTimer(gW.hWnd, TIMER_REFRESH_SCHEDULER);
+    if (g_app.window.hWnd) {
+        KillTimer(g_app.window.hWnd, TIMER_REFRESH_SCHEDULER);
     }
 }
 
 void ScheduleRefreshSchedulerTimer(ULONGLONG now)
 {
-    if (!gW.hWnd || g_refreshScheduler.quietUntilTick == 0) {
+    if (!g_app.window.hWnd || g_app.refreshScheduler.quietUntilTick == 0) {
         return;
     }
 
-    ULONGLONG delay = g_refreshScheduler.quietUntilTick > now ? g_refreshScheduler.quietUntilTick - now : 1;
+    ULONGLONG delay = g_app.refreshScheduler.quietUntilTick > now ? g_app.refreshScheduler.quietUntilTick - now : 1;
     if (delay > USER_TIMER_MAXIMUM) {
         delay = USER_TIMER_MAXIMUM;
     }
-    SetTimer(gW.hWnd, TIMER_REFRESH_SCHEDULER, static_cast<UINT>(delay), NULL);
+    SetTimer(g_app.window.hWnd, TIMER_REFRESH_SCHEDULER, static_cast<UINT>(delay), NULL);
 }
 
 ULONGLONG CurrentCooldownMilliseconds()
 {
-    return g_refreshScheduler.cooldownLevel <= 1 ? kSchedulerFirstCooldownMilliseconds
+    return g_app.refreshScheduler.cooldownLevel <= 1 ? kSchedulerFirstCooldownMilliseconds
                                                  : kSchedulerSecondCooldownMilliseconds;
 }
 
 std::wstring SchedulerStatusText()
 {
     const ULONGLONG now = SchedulerNow();
-    switch (g_refreshScheduler.state) {
+    switch (g_app.refreshScheduler.state) {
     case RefreshSchedulerState::Idle:
         return std::wstring();
     case RefreshSchedulerState::Pending:
@@ -198,8 +169,8 @@ std::wstring SchedulerStatusText()
     case RefreshSchedulerState::Refreshing:
         return L"refresh: scanning";
     case RefreshSchedulerState::Cooldown:
-        if (g_refreshScheduler.quietUntilTick > now) {
-            return L"refresh: cooldown " + FormatSeconds(g_refreshScheduler.quietUntilTick - now);
+        if (g_app.refreshScheduler.quietUntilTick > now) {
+            return L"refresh: cooldown " + FormatSeconds(g_app.refreshScheduler.quietUntilTick - now);
         }
         return L"refresh: cooldown";
     case RefreshSchedulerState::Suppressed:
@@ -211,17 +182,17 @@ std::wstring SchedulerStatusText()
 
 bool IsScanning()
 {
-    return g_scanCoordinator.IsScanning();
+    return g_app.scanCoordinator.IsScanning();
 }
 
 DirectoryNode* RootDirectory()
 {
-    return g_directoryModel.Root();
+    return g_app.directoryModel.Root();
 }
 
 void RebuildDirectoryPathIndex()
 {
-    g_directoryModel.RebuildPathIndex();
+    g_app.directoryModel.RebuildPathIndex();
 }
 
 bool IsSameOrDescendantPath(const std::wstring& pathKey, const std::wstring& ancestorKey)
@@ -231,17 +202,17 @@ bool IsSameOrDescendantPath(const std::wstring& pathKey, const std::wstring& anc
 
 bool IsInsideActiveRoot(const std::wstring& path)
 {
-    return g_directoryModel.IsInsideActiveRoot(path);
+    return g_app.directoryModel.IsInsideActiveRoot(path);
 }
 
 DirectoryNode* FindIndexedDirectory(const std::wstring& path)
 {
-    return g_directoryModel.FindIndexedDirectory(path);
+    return g_app.directoryModel.FindIndexedDirectory(path);
 }
 
 DirectoryNode* FindNearestIndexedDirectory(const std::wstring& path)
 {
-    return g_directoryModel.FindNearestIndexedDirectory(path);
+    return g_app.directoryModel.FindNearestIndexedDirectory(path);
 }
 
 bool IsNodeInSubtree(DirectoryNode* node, DirectoryNode* subtreeRoot)
@@ -273,84 +244,84 @@ DirectoryNode* CommonKnownAncestor(DirectoryNode* left, DirectoryNode* right)
 
 void RefreshAggregateDirtyState()
 {
-    g_directoryModel.RefreshAggregateDirtyState();
+    g_app.directoryModel.RefreshAggregateDirtyState();
 }
 
 void MarkDirectoryDirectDirty(DirectoryNode* directory)
 {
-    g_directoryModel.MarkDirectoryDirectDirty(directory);
+    g_app.directoryModel.MarkDirectoryDirectDirty(directory);
 }
 
 bool MarkNearestDirectoryDirtyFromPath(const std::wstring& path)
 {
-    return g_directoryModel.MarkNearestDirectoryDirtyFromPath(path);
+    return g_app.directoryModel.MarkNearestDirectoryDirtyFromPath(path);
 }
 
 void ClearDirtySubtree(DirectoryNode* directory)
 {
-    g_directoryModel.ClearDirtySubtree(directory);
+    g_app.directoryModel.ClearDirtySubtree(directory);
 }
 
 void ClearAllDirtyState()
 {
-    g_directoryModel.ClearAllDirtyState();
+    g_app.directoryModel.ClearAllDirtyState();
 }
 
 void MarkRootDirectoryDirty()
 {
-    g_directoryModel.MarkRootDirectoryDirty();
+    g_app.directoryModel.MarkRootDirectoryDirty();
 }
 
 void MarkSchedulerUncertainDirty()
 {
-    g_refreshScheduler.uncertainDirty = true;
-    g_refreshScheduler.pendingRepairPaths.clear();
+    g_app.refreshScheduler.uncertainDirty = true;
+    g_app.refreshScheduler.pendingRepairPaths.clear();
 }
 
 bool TreeHasDirtyState()
 {
-    return g_directoryModel.TreeHasDirtyState();
+    return g_app.directoryModel.TreeHasDirtyState();
 }
 
 bool QueuePartialRepairCandidate(DirectoryNode* directory)
 {
-    if (!directory || directory == RootDirectory() || g_refreshScheduler.uncertainDirty ||
-        g_refreshScheduler.repairOverflow) {
+    if (!directory || directory == RootDirectory() || g_app.refreshScheduler.uncertainDirty ||
+        g_app.refreshScheduler.repairOverflow) {
         return false;
     }
 
     const std::wstring candidateKey = DirectoryIndexKey(directory->FullPath());
-    for (std::vector<std::wstring>::const_iterator existing = g_refreshScheduler.pendingRepairPaths.begin();
-         existing != g_refreshScheduler.pendingRepairPaths.end(); ++existing) {
+    for (std::vector<std::wstring>::const_iterator existing = g_app.refreshScheduler.pendingRepairPaths.begin();
+         existing != g_app.refreshScheduler.pendingRepairPaths.end(); ++existing) {
         if (IsSameOrDescendantPath(candidateKey, *existing)) {
             return true;
         }
     }
 
-    for (std::vector<std::wstring>::iterator existing = g_refreshScheduler.pendingRepairPaths.begin();
-         existing != g_refreshScheduler.pendingRepairPaths.end();) {
+    for (std::vector<std::wstring>::iterator existing = g_app.refreshScheduler.pendingRepairPaths.begin();
+         existing != g_app.refreshScheduler.pendingRepairPaths.end();) {
         if (IsSameOrDescendantPath(*existing, candidateKey)) {
-            existing = g_refreshScheduler.pendingRepairPaths.erase(existing);
+            existing = g_app.refreshScheduler.pendingRepairPaths.erase(existing);
         } else {
             ++existing;
         }
     }
 
-    if (g_refreshScheduler.pendingRepairPaths.size() >= kMaxPartialRepairsPerCycle) {
-        g_refreshScheduler.pendingRepairPaths.clear();
-        g_refreshScheduler.repairOverflow = true;
+    if (g_app.refreshScheduler.pendingRepairPaths.size() >= kMaxPartialRepairsPerCycle) {
+        g_app.refreshScheduler.pendingRepairPaths.clear();
+        g_app.refreshScheduler.repairOverflow = true;
         return false;
     }
 
-    g_refreshScheduler.pendingRepairPaths.push_back(candidateKey);
+    g_app.refreshScheduler.pendingRepairPaths.push_back(candidateKey);
     return true;
 }
 
 void PruneSchedulerEventTicks(ULONGLONG now)
 {
-    while (!g_refreshScheduler.eventTicks.empty() &&
-           now - g_refreshScheduler.eventTicks.front() > kSchedulerWindowMilliseconds) {
-        g_refreshScheduler.eventTicks.pop_front();
+    while (!g_app.refreshScheduler.eventTicks.empty() &&
+           now - g_app.refreshScheduler.eventTicks.front() > kSchedulerWindowMilliseconds) {
+        g_app.refreshScheduler.eventTicks.pop_front();
     }
 }
 
@@ -369,60 +340,60 @@ size_t AddSchedulerEventPressure(size_t eventPressure, ULONGLONG now)
     const size_t cappedPressure =
         eventPressure > kSchedulerStormEventThreshold + 1 ? kSchedulerStormEventThreshold + 1 : eventPressure;
     for (size_t index = 0; index < cappedPressure; ++index) {
-        g_refreshScheduler.eventTicks.push_back(now);
+        g_app.refreshScheduler.eventTicks.push_back(now);
     }
     PruneSchedulerEventTicks(now);
-    return g_refreshScheduler.eventTicks.size();
+    return g_app.refreshScheduler.eventTicks.size();
 }
 
 void EnterSchedulerSuppression(const std::wstring& reason)
 {
-    g_refreshScheduler.state = RefreshSchedulerState::Suppressed;
-    g_refreshScheduler.eventTicks.clear();
-    g_refreshScheduler.pendingRepairPaths.clear();
-    g_refreshScheduler.quietUntilTick = 0;
-    g_refreshScheduler.uncertainDirty = true;
-    g_refreshScheduler.repairOverflow = false;
-    g_refreshScheduler.suppressionReason = reason;
+    g_app.refreshScheduler.state = RefreshSchedulerState::Suppressed;
+    g_app.refreshScheduler.eventTicks.clear();
+    g_app.refreshScheduler.pendingRepairPaths.clear();
+    g_app.refreshScheduler.quietUntilTick = 0;
+    g_app.refreshScheduler.uncertainDirty = true;
+    g_app.refreshScheduler.repairOverflow = false;
+    g_app.refreshScheduler.suppressionReason = reason;
     SetWatcherStatus(WatcherStatus::Suppressed);
-    g_scanStatus = reason.empty() ? L"Auto refresh paused; press F5 to rescan." : reason;
+    g_app.scanStatus = reason.empty() ? L"Auto refresh paused; press F5 to rescan." : reason;
     KillRefreshSchedulerTimer();
 }
 
 void EnterSchedulerCooldown(ULONGLONG now)
 {
-    if (g_refreshScheduler.cooldownLevel >= 2) {
+    if (g_app.refreshScheduler.cooldownLevel >= 2) {
         EnterSchedulerSuppression(L"Auto refresh paused after repeated filesystem churn; press F5 to rescan.");
         return;
     }
 
-    ++g_refreshScheduler.cooldownLevel;
-    g_refreshScheduler.state = RefreshSchedulerState::Cooldown;
-    g_refreshScheduler.eventTicks.clear();
-    g_refreshScheduler.pendingRepairPaths.clear();
-    g_refreshScheduler.quietUntilTick = now + CurrentCooldownMilliseconds();
-    g_refreshScheduler.uncertainDirty = true;
+    ++g_app.refreshScheduler.cooldownLevel;
+    g_app.refreshScheduler.state = RefreshSchedulerState::Cooldown;
+    g_app.refreshScheduler.eventTicks.clear();
+    g_app.refreshScheduler.pendingRepairPaths.clear();
+    g_app.refreshScheduler.quietUntilTick = now + CurrentCooldownMilliseconds();
+    g_app.refreshScheduler.uncertainDirty = true;
     SetWatcherStatus(WatcherStatus::Cooldown);
-    g_scanStatus = L"Filesystem churn detected; refresh cooldown active.";
+    g_app.scanStatus = L"Filesystem churn detected; refresh cooldown active.";
     ScheduleRefreshSchedulerTimer(now);
 }
 
 void ExtendSchedulerCooldown(ULONGLONG now)
 {
-    g_refreshScheduler.quietUntilTick = now + CurrentCooldownMilliseconds();
+    g_app.refreshScheduler.quietUntilTick = now + CurrentCooldownMilliseconds();
     SetWatcherStatus(WatcherStatus::Cooldown);
     ScheduleRefreshSchedulerTimer(now);
 }
 
 void EnterSchedulerPending(ULONGLONG now)
 {
-    if (g_refreshScheduler.state == RefreshSchedulerState::Suppressed ||
-        g_refreshScheduler.state == RefreshSchedulerState::Cooldown) {
+    if (g_app.refreshScheduler.state == RefreshSchedulerState::Suppressed ||
+        g_app.refreshScheduler.state == RefreshSchedulerState::Cooldown) {
         return;
     }
 
-    g_refreshScheduler.state = IsScanning() ? RefreshSchedulerState::Refreshing : RefreshSchedulerState::Pending;
-    g_refreshScheduler.quietUntilTick = now + kSchedulerPendingQuietMilliseconds;
+    g_app.refreshScheduler.state = IsScanning() ? RefreshSchedulerState::Refreshing : RefreshSchedulerState::Pending;
+    g_app.refreshScheduler.quietUntilTick = now + kSchedulerPendingQuietMilliseconds;
     SetWatcherStatus(WatcherStatus::Dirty);
     ScheduleRefreshSchedulerTimer(now);
 }
@@ -430,9 +401,9 @@ void EnterSchedulerPending(ULONGLONG now)
 bool AccountWatcherBatchForScheduler(const WatcherEventBatch& batch)
 {
     const ULONGLONG now = SchedulerNow();
-    ++g_refreshScheduler.dirtyGeneration;
+    ++g_app.refreshScheduler.dirtyGeneration;
 
-    if (g_refreshScheduler.state == RefreshSchedulerState::Suppressed) {
+    if (g_app.refreshScheduler.state == RefreshSchedulerState::Suppressed) {
         SetWatcherStatus(WatcherStatus::Suppressed);
         return false;
     }
@@ -443,7 +414,7 @@ bool AccountWatcherBatchForScheduler(const WatcherEventBatch& batch)
         return false;
     }
 
-    if (g_refreshScheduler.state == RefreshSchedulerState::Cooldown) {
+    if (g_app.refreshScheduler.state == RefreshSchedulerState::Cooldown) {
         ExtendSchedulerCooldown(now);
         return false;
     }
@@ -454,24 +425,24 @@ bool AccountWatcherBatchForScheduler(const WatcherEventBatch& batch)
 
 bool TryStartPendingPartialRefresh()
 {
-    if (IsScanning() || g_refreshScheduler.state != RefreshSchedulerState::Pending) {
+    if (IsScanning() || g_app.refreshScheduler.state != RefreshSchedulerState::Pending) {
         return false;
     }
 
-    if (g_refreshScheduler.uncertainDirty || g_refreshScheduler.repairOverflow) {
-        g_refreshScheduler.pendingRepairPaths.clear();
-        g_scanStatus = g_refreshScheduler.repairOverflow ? L"Too many dirty directories; press F5 to rescan."
+    if (g_app.refreshScheduler.uncertainDirty || g_app.refreshScheduler.repairOverflow) {
+        g_app.refreshScheduler.pendingRepairPaths.clear();
+        g_app.scanStatus = g_app.refreshScheduler.repairOverflow ? L"Too many dirty directories; press F5 to rescan."
                                                          : L"Filesystem changes uncertain; press F5 to rescan.";
         return false;
     }
 
     std::vector<DirectoryNode*> repairTargets;
-    for (std::vector<std::wstring>::const_iterator path = g_refreshScheduler.pendingRepairPaths.begin();
-         path != g_refreshScheduler.pendingRepairPaths.end(); ++path) {
+    for (std::vector<std::wstring>::const_iterator path = g_app.refreshScheduler.pendingRepairPaths.begin();
+         path != g_app.refreshScheduler.pendingRepairPaths.end(); ++path) {
         DirectoryNode* target = FindIndexedDirectory(*path);
         if (!target || target == RootDirectory()) {
             MarkSchedulerUncertainDirty();
-            g_scanStatus = L"Filesystem changes uncertain; press F5 to rescan.";
+            g_app.scanStatus = L"Filesystem changes uncertain; press F5 to rescan.";
             return false;
         }
 
@@ -482,85 +453,85 @@ bool TryStartPendingPartialRefresh()
         return false;
     }
     if (repairTargets.size() > kMaxPartialRepairsPerCycle) {
-        g_refreshScheduler.pendingRepairPaths.clear();
-        g_refreshScheduler.repairOverflow = true;
-        g_scanStatus = L"Too many dirty directories; press F5 to rescan.";
+        g_app.refreshScheduler.pendingRepairPaths.clear();
+        g_app.refreshScheduler.repairOverflow = true;
+        g_app.scanStatus = L"Too many dirty directories; press F5 to rescan.";
         return false;
     }
 
     DirectoryNode* target = repairTargets.front();
-    g_refreshScheduler.pendingRepairPaths.clear();
+    g_app.refreshScheduler.pendingRepairPaths.clear();
     if (StartSubtreeScan(target)) {
         return true;
     }
 
     MarkSchedulerUncertainDirty();
-    g_scanStatus = L"Could not start partial refresh; press F5 to rescan.";
+    g_app.scanStatus = L"Could not start partial refresh; press F5 to rescan.";
     return false;
 }
 
 void ResetRefreshSchedulerAfterFullPublish()
 {
-    g_refreshScheduler.state = RefreshSchedulerState::Idle;
-    g_refreshScheduler.eventTicks.clear();
-    g_refreshScheduler.pendingRepairPaths.clear();
-    g_refreshScheduler.dirtyGeneration = 0;
-    g_refreshScheduler.cooldownLevel = 0;
-    g_refreshScheduler.quietUntilTick = 0;
-    g_refreshScheduler.uncertainDirty = false;
-    g_refreshScheduler.repairOverflow = false;
-    g_refreshScheduler.suppressionReason.clear();
+    g_app.refreshScheduler.state = RefreshSchedulerState::Idle;
+    g_app.refreshScheduler.eventTicks.clear();
+    g_app.refreshScheduler.pendingRepairPaths.clear();
+    g_app.refreshScheduler.dirtyGeneration = 0;
+    g_app.refreshScheduler.cooldownLevel = 0;
+    g_app.refreshScheduler.quietUntilTick = 0;
+    g_app.refreshScheduler.uncertainDirty = false;
+    g_app.refreshScheduler.repairOverflow = false;
+    g_app.refreshScheduler.suppressionReason.clear();
     KillRefreshSchedulerTimer();
 }
 
 void NoteScanStartedForScheduler()
 {
-    if (!IsWatchEnabled() || g_refreshScheduler.state == RefreshSchedulerState::Suppressed) {
+    if (!IsWatchEnabled() || g_app.refreshScheduler.state == RefreshSchedulerState::Suppressed) {
         return;
     }
 
-    g_refreshScheduler.state = RefreshSchedulerState::Refreshing;
-    g_refreshScheduler.quietUntilTick = 0;
+    g_app.refreshScheduler.state = RefreshSchedulerState::Refreshing;
+    g_app.refreshScheduler.quietUntilTick = 0;
     KillRefreshSchedulerTimer();
 }
 
 void HandleRefreshSchedulerTimer()
 {
     const ULONGLONG now = SchedulerNow();
-    if (g_refreshScheduler.quietUntilTick != 0 && now < g_refreshScheduler.quietUntilTick) {
+    if (g_app.refreshScheduler.quietUntilTick != 0 && now < g_app.refreshScheduler.quietUntilTick) {
         ScheduleRefreshSchedulerTimer(now);
         return;
     }
 
-    if (g_refreshScheduler.state == RefreshSchedulerState::Pending ||
-        g_refreshScheduler.state == RefreshSchedulerState::Refreshing) {
-        if (g_refreshScheduler.state == RefreshSchedulerState::Refreshing && IsScanning()) {
-            g_refreshScheduler.quietUntilTick = now + kSchedulerPendingQuietMilliseconds;
+    if (g_app.refreshScheduler.state == RefreshSchedulerState::Pending ||
+        g_app.refreshScheduler.state == RefreshSchedulerState::Refreshing) {
+        if (g_app.refreshScheduler.state == RefreshSchedulerState::Refreshing && IsScanning()) {
+            g_app.refreshScheduler.quietUntilTick = now + kSchedulerPendingQuietMilliseconds;
             ScheduleRefreshSchedulerTimer(now);
             return;
         }
 
-        if (g_refreshScheduler.state == RefreshSchedulerState::Pending && TryStartPendingPartialRefresh()) {
+        if (g_app.refreshScheduler.state == RefreshSchedulerState::Pending && TryStartPendingPartialRefresh()) {
             drawScene();
             return;
         }
 
-        g_refreshScheduler.state = RefreshSchedulerState::Idle;
-        g_refreshScheduler.quietUntilTick = 0;
+        g_app.refreshScheduler.state = RefreshSchedulerState::Idle;
+        g_app.refreshScheduler.quietUntilTick = 0;
         SetWatcherStatus(WatcherStatus::Dirty);
-        if (g_scanStatus.empty()) {
-            g_scanStatus = L"Filesystem changes detected.";
+        if (g_app.scanStatus.empty()) {
+            g_app.scanStatus = L"Filesystem changes detected.";
         }
         KillRefreshSchedulerTimer();
         drawScene();
         return;
     }
 
-    if (g_refreshScheduler.state == RefreshSchedulerState::Cooldown) {
-        g_refreshScheduler.state = RefreshSchedulerState::Idle;
-        g_refreshScheduler.quietUntilTick = 0;
+    if (g_app.refreshScheduler.state == RefreshSchedulerState::Cooldown) {
+        g_app.refreshScheduler.state = RefreshSchedulerState::Idle;
+        g_app.refreshScheduler.quietUntilTick = 0;
         SetWatcherStatus(WatcherStatus::Dirty);
-        g_scanStatus = L"Refresh cooldown ended; press F5 to rescan.";
+        g_app.scanStatus = L"Refresh cooldown ended; press F5 to rescan.";
         KillRefreshSchedulerTimer();
         drawScene();
     }
@@ -572,7 +543,7 @@ bool SchedulerAllowsKnownDeleteRepair()
         return false;
     }
 
-    switch (g_refreshScheduler.state) {
+    switch (g_app.refreshScheduler.state) {
     case RefreshSchedulerState::Idle:
     case RefreshSchedulerState::Pending:
     case RefreshSchedulerState::Cooldown:
@@ -619,37 +590,37 @@ bool QueuePartialRepairCandidateForWatcherEvent(const WatcherEventRecord& event,
 
 void NoteCheapRepairCompleted()
 {
-    if (g_refreshScheduler.state == RefreshSchedulerState::Pending) {
-        g_refreshScheduler.state = RefreshSchedulerState::Idle;
-        g_refreshScheduler.quietUntilTick = 0;
-        g_refreshScheduler.pendingRepairPaths.clear();
+    if (g_app.refreshScheduler.state == RefreshSchedulerState::Pending) {
+        g_app.refreshScheduler.state = RefreshSchedulerState::Idle;
+        g_app.refreshScheduler.quietUntilTick = 0;
+        g_app.refreshScheduler.pendingRepairPaths.clear();
         KillRefreshSchedulerTimer();
     }
 }
 
 void NoteSubtreeRefreshPublishedForScheduler()
 {
-    if (g_refreshScheduler.state != RefreshSchedulerState::Refreshing) {
+    if (g_app.refreshScheduler.state != RefreshSchedulerState::Refreshing) {
         return;
     }
 
     const ULONGLONG now = SchedulerNow();
-    if (!g_refreshScheduler.pendingRepairPaths.empty() && !g_refreshScheduler.uncertainDirty &&
-        !g_refreshScheduler.repairOverflow) {
-        g_refreshScheduler.state = RefreshSchedulerState::Pending;
-        g_refreshScheduler.quietUntilTick = now + kSchedulerPendingQuietMilliseconds;
+    if (!g_app.refreshScheduler.pendingRepairPaths.empty() && !g_app.refreshScheduler.uncertainDirty &&
+        !g_app.refreshScheduler.repairOverflow) {
+        g_app.refreshScheduler.state = RefreshSchedulerState::Pending;
+        g_app.refreshScheduler.quietUntilTick = now + kSchedulerPendingQuietMilliseconds;
         ScheduleRefreshSchedulerTimer(now);
         return;
     }
 
-    g_refreshScheduler.state = RefreshSchedulerState::Idle;
-    g_refreshScheduler.quietUntilTick = 0;
+    g_app.refreshScheduler.state = RefreshSchedulerState::Idle;
+    g_app.refreshScheduler.quietUntilTick = 0;
     KillRefreshSchedulerTimer();
 }
 
 void StopActiveWatcher()
 {
-    g_watchCoordinator.Stop();
+    g_app.watchCoordinator.Stop();
     ResetRefreshSchedulerAfterFullPublish();
 }
 
@@ -670,12 +641,12 @@ void StartWatcherForPublishedRoot()
     if (rootPath.empty()) {
         StopActiveWatcher();
         SetWatcherStatus(WatcherStatus::Unavailable);
-        g_scanStatus = L"Filesystem watch unavailable.";
+        g_app.scanStatus = L"Filesystem watch unavailable.";
         return;
     }
 
-    if (!g_watchCoordinator.Start(gW.hWnd, WM_WATCHER_BATCH, rootPath)) {
-        g_scanStatus = L"Filesystem watch unavailable.";
+    if (!g_app.watchCoordinator.Start(g_app.window.hWnd, WM_WATCHER_BATCH, rootPath)) {
+        g_app.scanStatus = L"Filesystem watch unavailable.";
     }
 }
 
@@ -727,16 +698,16 @@ KnownDirectoryDeleteRepair ClassifyKnownDirectoryDeleteRepair(const WatcherEvent
 
 void HandleWatcherBatch(WatcherEventBatch& batch)
 {
-    if (!g_watchCoordinator.IsCurrentBatch(batch)) {
+    if (!g_app.watchCoordinator.IsCurrentBatch(batch)) {
         return;
     }
 
     if (batch.runtimeFailure) {
-        g_watchCoordinator.MarkRuntimeFailure();
+        g_app.watchCoordinator.MarkRuntimeFailure();
         MarkRootDirectoryDirty();
         MarkSchedulerUncertainDirty();
         KillRefreshSchedulerTimer();
-        g_scanStatus = L"Filesystem watch stopped; press F5 to rescan.";
+        g_app.scanStatus = L"Filesystem watch stopped; press F5 to rescan.";
         drawScene();
         return;
     }
@@ -748,7 +719,7 @@ void HandleWatcherBatch(WatcherEventBatch& batch)
     if (knownDelete.directory && SchedulerAllowsKnownDeleteRepair()) {
         if (ApplyKnownDirectoryDelete(knownDelete.directory, L"Removed cached deleted directory.", false)) {
             NoteCheapRepairCompleted();
-            if (g_refreshScheduler.state == RefreshSchedulerState::Cooldown) {
+            if (g_app.refreshScheduler.state == RefreshSchedulerState::Cooldown) {
                 SetWatcherStatus(WatcherStatus::Cooldown);
             } else {
                 SetWatcherStatus(TreeHasDirtyState() ? WatcherStatus::Dirty : WatcherStatus::WatchingActiveRoot);
@@ -797,15 +768,15 @@ void HandleWatcherBatch(WatcherEventBatch& batch)
     }
 
     if (markedCount > 0 || uncertain) {
-        if (g_refreshScheduler.state == RefreshSchedulerState::Suppressed) {
+        if (g_app.refreshScheduler.state == RefreshSchedulerState::Suppressed) {
             SetWatcherStatus(WatcherStatus::Suppressed);
-            g_scanStatus = L"Auto refresh paused; press F5 to rescan.";
-        } else if (g_refreshScheduler.state == RefreshSchedulerState::Cooldown) {
+            g_app.scanStatus = L"Auto refresh paused; press F5 to rescan.";
+        } else if (g_app.refreshScheduler.state == RefreshSchedulerState::Cooldown) {
             SetWatcherStatus(WatcherStatus::Cooldown);
-            g_scanStatus = L"Filesystem churn detected; refresh cooldown active.";
+            g_app.scanStatus = L"Filesystem churn detected; refresh cooldown active.";
         } else {
             SetWatcherStatus(WatcherStatus::Dirty);
-            g_scanStatus =
+            g_app.scanStatus =
                 uncertain ? L"Filesystem changes uncertain; press F5 to rescan." : L"Filesystem changes detected.";
         }
         drawScene();
@@ -815,8 +786,6 @@ void HandleWatcherBatch(WatcherEventBatch& batch)
 
 // double gnStartAngle=0.;
 double pi = 3.141592654;
-bool gbCreate = FALSE;
-bool gbAnimate = FALSE;
 
 GLuint base;
 
@@ -824,7 +793,6 @@ const double SPLASH_CENTER_X = 14.3851289749145;
 const double SPLASH_CENTER_Y = -0.5;
 const double SPLASH_CENTER_Z = 2.91845142841339;
 const GLfloat SPLASH_ROTATION_DEGREES = -45.0f;
-double g_projectionWidth = 6.0;
 
 namespace {
 bool StartFullScan();
@@ -832,21 +800,21 @@ bool StartSubtreeScan(DirectoryNode* targetDirectory);
 
 void SupersedeActiveScan()
 {
-    g_scanCoordinator.Supersede();
+    g_app.scanCoordinator.Supersede();
 }
 
 bool StartScanRequest(std::unique_ptr<ScanRequest> request, const std::wstring& status)
 {
-    if (gW.commandLine.empty()) {
-        g_scanStatus = L"No folder selected.";
+    if (g_app.window.commandLine.empty()) {
+        g_app.scanStatus = L"No folder selected.";
         return false;
     }
 
-    g_scanStatus = status;
-    g_foundDirectory = 0;
+    g_app.scanStatus = status;
+    g_app.foundDirectory = 0;
 
-    if (!g_scanCoordinator.Start(std::move(request), createObjects)) {
-        g_scanStatus = L"Could not start refresh.";
+    if (!g_app.scanCoordinator.Start(std::move(request), createObjects)) {
+        g_app.scanStatus = L"Could not start refresh.";
         return false;
     }
 
@@ -858,12 +826,12 @@ bool StartFullScan()
 {
     std::unique_ptr<ScanRequest> request(new ScanRequest());
     request->kind = ScanRequestKind::FullRoot;
-    request->rootPath = NormalizeRootPath(gW.commandLine);
+    request->rootPath = NormalizeRootPath(g_app.window.commandLine);
     request->targetPath = request->rootPath;
     request->targetParentPath.clear();
     request->displayName = request->rootPath;
     request->oldTargetSize = RootDirectory() ? RootDirectory()->Size() : 0;
-    gW.commandLine = request->rootPath;
+    g_app.window.commandLine = request->rootPath;
 
     return StartScanRequest(std::move(request), L"Scanning...");
 }
@@ -885,7 +853,7 @@ bool StartSubtreeScan(DirectoryNode* targetDirectory)
 
     std::unique_ptr<ScanRequest> request(new ScanRequest());
     request->kind = ScanRequestKind::Subtree;
-    request->rootPath = NormalizeRootPath(gW.commandLine);
+    request->rootPath = NormalizeRootPath(g_app.window.commandLine);
     request->targetPath = NormalizeRootPath(targetDirectory->FullPath());
     request->targetParentPath = NormalizeRootPath(parent->FullPath());
     request->displayName = targetDirectory->Name();
@@ -924,11 +892,11 @@ bool ApplyKnownDirectoryDelete(DirectoryNode* targetDirectory,
         return StartFullScan();
     }
 
-    if (IsNodeInSubtree(g_currentDirectory, targetDirectory)) {
-        g_currentDirectory = parent;
+    if (IsNodeInSubtree(g_app.currentDirectory, targetDirectory)) {
+        g_app.currentDirectory = parent;
     }
-    if (IsNodeInSubtree(g_foundDirectory, targetDirectory)) {
-        g_foundDirectory = 0;
+    if (IsNodeInSubtree(g_app.foundDirectory, targetDirectory)) {
+        g_app.foundDirectory = 0;
     }
 
     const INT64 removedSize = targetDirectory->Size();
@@ -940,7 +908,7 @@ bool ApplyKnownDirectoryDelete(DirectoryNode* targetDirectory,
     parent->SortChildrenBySize();
     RebuildDirectoryPathIndex();
     RefreshAggregateDirtyState();
-    g_scanStatus = status;
+    g_app.scanStatus = status;
     if (redraw) {
         drawScene();
     }
@@ -971,11 +939,11 @@ void PublishScanResult(ScanResult& result)
                     MarkRootDirectoryDirty();
                 }
                 MarkSchedulerUncertainDirty();
-                g_refreshScheduler.state = RefreshSchedulerState::Idle;
-                g_refreshScheduler.quietUntilTick = 0;
+                g_app.refreshScheduler.state = RefreshSchedulerState::Idle;
+                g_app.refreshScheduler.quietUntilTick = 0;
                 KillRefreshSchedulerTimer();
                 SetWatcherStatus(WatcherStatus::Dirty);
-                g_scanStatus = L"Partial refresh failed; press F5 to rescan.";
+                g_app.scanStatus = L"Partial refresh failed; press F5 to rescan.";
             }
             return;
         }
@@ -987,8 +955,8 @@ void PublishScanResult(ScanResult& result)
             return;
         }
 
-        const bool currentWasInsideTarget = IsNodeInSubtree(g_currentDirectory, target);
-        const bool foundWasInsideTarget = IsNodeInSubtree(g_foundDirectory, target);
+        const bool currentWasInsideTarget = IsNodeInSubtree(g_app.currentDirectory, target);
+        const bool foundWasInsideTarget = IsNodeInSubtree(g_app.foundDirectory, target);
         DirectoryNode* replacement = parent->ReplaceChild(target, std::move(result.root));
         if (!replacement) {
             StartFullScan();
@@ -1000,44 +968,44 @@ void PublishScanResult(ScanResult& result)
         parent->SortChildrenBySize();
 
         if (currentWasInsideTarget) {
-            g_currentDirectory = replacement;
+            g_app.currentDirectory = replacement;
         }
         if (foundWasInsideTarget) {
-            g_foundDirectory = 0;
+            g_app.foundDirectory = 0;
         }
 
         RebuildDirectoryPathIndex();
         RefreshAggregateDirtyState();
-        g_scanStatus = L"Subtree refreshed.";
+        g_app.scanStatus = L"Subtree refreshed.";
         NoteSubtreeRefreshPublishedForScheduler();
         return;
     }
 
-    g_directoryModel.ReplaceRoot(std::move(result.root));
-    g_currentDirectory = RootDirectory();
-    g_foundDirectory = 0;
+    g_app.directoryModel.ReplaceRoot(std::move(result.root));
+    g_app.currentDirectory = RootDirectory();
+    g_app.foundDirectory = 0;
     ClearAllDirtyState();
     ResetRefreshSchedulerAfterFullPublish();
-    gbCreate = true;
+    g_app.created = true;
 
     if (!result.status.empty()) {
-        g_scanStatus = result.status;
-    } else if (g_scanStatus == L"Scanning...") {
-        g_scanStatus.clear();
+        g_app.scanStatus = result.status;
+    } else if (g_app.scanStatus == L"Scanning...") {
+        g_app.scanStatus.clear();
     }
 
 }
 
 std::wstring CurrentStatusText()
 {
-    DirectoryNode* currentDirectory = g_currentDirectory ? g_currentDirectory : RootDirectory();
+    DirectoryNode* currentDirectory = g_app.currentDirectory ? g_app.currentDirectory : RootDirectory();
     std::wstring status = L"current root: '";
     if (currentDirectory) {
         status += currentDirectory->FullPath();
     }
     status += L"'";
 
-    AppendStatusPart(status, g_scanStatus);
+    AppendStatusPart(status, g_app.scanStatus);
     AppendStatusPart(status, WatcherStatusText());
     AppendStatusPart(status, SchedulerStatusText());
 
@@ -1069,9 +1037,9 @@ GLvoid BuildFont(GLvoid) // Build Our Bitmap Font
                        FF_DONTCARE | DEFAULT_PITCH, // Family And Pitch
                        L"Arial");                   // Font Name
 
-    oldfont = (HFONT)SelectObject(gW.hDC, font); // Selects The Font We Want
-    wglUseFontBitmaps(gW.hDC, 32, 96, base);     // Builds 96 Characters Starting At Character 32
-    SelectObject(gW.hDC, oldfont);               // Selects The Font We Want
+    oldfont = (HFONT)SelectObject(g_app.window.hDC, font); // Selects The Font We Want
+    wglUseFontBitmaps(g_app.window.hDC, 32, 96, base);     // Builds 96 Characters Starting At Character 32
+    SelectObject(g_app.window.hDC, oldfont);               // Selects The Font We Want
     DeleteObject(font);                          // Delete The Font
 }
 
@@ -1090,12 +1058,12 @@ int MeasureTextWidth(const char* text)
 {
     SIZE size = {0, 0};
     HFONT font = CreateTreePieFont();
-    HFONT oldfont = (HFONT)SelectObject(gW.hDC, font);
+    HFONT oldfont = (HFONT)SelectObject(g_app.window.hDC, font);
 
     const std::wstring wideText = U2W(text);
-    GetTextExtentPoint32W(gW.hDC, wideText.c_str(), static_cast<int>(wideText.size()), &size);
+    GetTextExtentPoint32W(g_app.window.hDC, wideText.c_str(), static_cast<int>(wideText.size()), &size);
 
-    SelectObject(gW.hDC, oldfont);
+    SelectObject(g_app.window.hDC, oldfont);
     DeleteObject(font);
     return size.cx;
 }
@@ -1108,7 +1076,7 @@ GLfloat CenteredRasterX(const char* text)
         return 0.0f;
     }
 
-    const double textWidth = MeasureTextWidth(text) * g_projectionWidth / viewport[2];
+    const double textWidth = MeasureTextWidth(text) * g_app.projectionWidth / viewport[2];
     return static_cast<GLfloat>(-textWidth / 2.0);
 }
 
@@ -1128,7 +1096,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR lpCmdLin
     HICON hLargeIcon;
     HICON hSmallIcon;
 
-    gW.hInst = hInstance;
+    g_app.window.hInst = hInstance;
     hLargeIcon =
         static_cast<HICON>(LoadImageW(hInstance, MAKEINTRESOURCEW(IDI_ICON1), IMAGE_ICON, GetSystemMetrics(SM_CXICON),
                                       GetSystemMetrics(SM_CYICON), LR_DEFAULTCOLOR));
@@ -1159,44 +1127,44 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR lpCmdLin
     }
 
     // creo la finestre
-    gW.hWnd = CreateWindowW(szAppName, L"TreePie - http://treepie.sf.net",
+    g_app.window.hWnd = CreateWindowW(szAppName, L"TreePie - http://treepie.sf.net",
                             WS_OVERLAPPEDWINDOW | WS_CLIPSIBLINGS | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT,
                             WIDTH, HEIGHT, NULL, NULL, hInstance, NULL);
 
     // win ?
-    if (!gW.hWnd) {
+    if (!g_app.window.hWnd) {
         return FALSE;
     }
 
-    SendMessage(gW.hWnd, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(hLargeIcon));
-    SendMessage(gW.hWnd, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(hSmallIcon));
+    SendMessage(g_app.window.hWnd, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(hLargeIcon));
+    SendMessage(g_app.window.hWnd, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(hSmallIcon));
 
     const StartupRootResult startupRoot = ResolveStartupRoot();
     SetWatchMode(startupRoot.watchEnabled);
-    g_scanStatus = startupRoot.warning;
+    g_app.scanStatus = startupRoot.warning;
     if (!startupRoot.root.empty()) {
-        gW.commandLine = startupRoot.root;
+        g_app.window.commandLine = startupRoot.root;
     } else if (startupRoot.shouldOpenPicker) {
-        CBrowseForFolder sb(gW.hWnd, 0, L"TreePie.sf.net:\n Choose a folder or a drive to scan:");
+        CBrowseForFolder sb(g_app.window.hWnd, 0, L"TreePie.sf.net:\n Choose a folder or a drive to scan:");
         sb.SetFlags(BIF_RETURNONLYFSDIRS | BIF_STATUSTEXT);
         sb.SetSelection(std::wstring());
         if (sb.SelectFolder()) {
-            gW.commandLine = NormalizeRootPath(sb.GetSelectedFolder());
+            g_app.window.commandLine = NormalizeRootPath(sb.GetSelectedFolder());
         } else {
             PostQuitMessage(0);
         }
     }
 
-    /*gW.hStatusWnd = CreateWindow(STATUSCLASSNAME,"",
-    WS_CHILD|WS_VISIBLE,0,0,0,0,gW.hWnd,NULL,hInstance,NULL);
+    /*g_app.window.hStatusWnd = CreateWindow(STATUSCLASSNAME,"",
+    WS_CHILD|WS_VISIBLE,0,0,0,0,g_app.window.hWnd,NULL,hInstance,NULL);
     */
     /* show and update main window */
-    ShowWindow(gW.hWnd, nCmdShow);
+    ShowWindow(g_app.window.hWnd, nCmdShow);
     InitCommonControls();
-    UpdateWindow(gW.hWnd);
+    UpdateWindow(g_app.window.hWnd);
     // complicate loop to support animation (still not implemented)
     do {
-        while (gbAnimate && PeekMessage(&msg, NULL, 0, 0, PM_NOREMOVE) == TRUE) {
+        while (g_app.animate && PeekMessage(&msg, NULL, 0, 0, PM_NOREMOVE) == TRUE) {
             if (GetMessage(&msg, NULL, 0, 0)) {
                 TranslateMessage(&msg);
                 DispatchMessage(&msg);
@@ -1204,27 +1172,27 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR lpCmdLin
                 return TRUE;
             }
         }
-        while (!gbAnimate && GetMessage(&msg, NULL, 0, 0)) {
+        while (!g_app.animate && GetMessage(&msg, NULL, 0, 0)) {
             TranslateMessage(&msg);
             DispatchMessage(&msg);
         }
-        if (gbAnimate && gbCreate) {
+        if (g_app.animate && g_app.created) {
             drawScene();
         }
-    } while (gbAnimate);
+    } while (g_app.animate);
     return 0;
 }
 
 void manage_WM_CREATE(HWND hWnd)
 {
     RECT rect;
-    gW.hDC = GetDC(hWnd);
+    g_app.window.hDC = GetDC(hWnd);
 
-    if (!bSetupPixelFormat(gW.hDC)) {
+    if (!bSetupPixelFormat(g_app.window.hDC)) {
         MessageBoxW(NULL, L"bSetupPixelFormat failed!", NULL, MB_OK);
     }
-    gW.hRC = wglCreateContext(gW.hDC);
-    wglMakeCurrent(gW.hDC, gW.hRC);
+    g_app.window.hRC = wglCreateContext(g_app.window.hDC);
+    wglMakeCurrent(g_app.window.hDC, g_app.window.hRC);
     GetClientRect(hWnd, &rect);
     resize(0, 0, rect.right, rect.bottom);
     initializeGL();
@@ -1239,11 +1207,11 @@ void manage_WM_COMPLETE(HWND hWnd, WPARAM wParam, LPARAM lParam)
         return;
     }
 
-    if (!g_scanCoordinator.IsCurrentResult(*result)) {
+    if (!g_app.scanCoordinator.IsCurrentResult(*result)) {
         return;
     }
 
-    g_scanCoordinator.CompleteCurrent();
+    g_app.scanCoordinator.CompleteCurrent();
     const bool publishedFullRoot = result->kind == ScanRequestKind::FullRoot;
     PublishScanResult(*result);
 
@@ -1312,18 +1280,18 @@ void manage_WM_LBUTTONDOWN(HWND hWnd, WPARAM wParam, LPARAM lParam)
 
     DirectoryNode* icFound;
 
-    g_foundDirectory = 0;
+    g_app.foundDirectory = 0;
     // cerco nella lista distanza e angolo
-    if (RadialLayout::FindByPolar(*g_currentDirectory, sqrt(nX * nX + nY * nY), nAngle, &icFound) >= 0) {
+    if (RadialLayout::FindByPolar(*g_app.currentDirectory, sqrt(nX * nX + nY * nY), nAngle, &icFound) >= 0) {
         gluUnProject(0., 30., 0.0f, mw, mp, vw, &nX, &nY, &Dummy);
 
-        g_foundDirectory = icFound;
+        g_app.foundDirectory = icFound;
 
         drawScene();
     } else {
         /*	char sbuffer[2000];
         sprintf(sbuffer,"%f %f nAngle %f %s ",nX,nY,nAngle," ok");
-        SendMessage(gW.hStatusWnd, SB_SETTEXT, (WPARAM) 0,(LPARAM) sbuffer);*/
+        SendMessage(g_app.window.hStatusWnd, SB_SETTEXT, (WPARAM) 0,(LPARAM) sbuffer);*/
     }
 }
 
@@ -1346,12 +1314,12 @@ void startup()
     glTranslated(0.0, 0.0, -0.1);
     glPrintCentered(1.2f, "working ");
 
-    if (!gW.commandLine.empty()) {
-        const std::string commandLine = W2U(gW.commandLine);
+    if (!g_app.window.commandLine.empty()) {
+        const std::string commandLine = W2U(g_app.window.commandLine);
         glPrintCentered(1.0f, commandLine.c_str());
     }
-    if (!g_scanStatus.empty()) {
-        const std::string scanStatus = W2U(g_scanStatus);
+    if (!g_app.scanStatus.empty()) {
+        const std::string scanStatus = W2U(g_app.scanStatus);
         glPrintCentered(0.8f, scanStatus.c_str());
     }
     const std::wstring watchStatus = WatcherStatusText();
@@ -1386,8 +1354,8 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
         }
 
         if (!IsScanning()) {
-            if (g_foundDirectory) {
-                const std::wstring directory = g_foundDirectory->FullPath();
+            if (g_app.foundDirectory) {
+                const std::wstring directory = g_app.foundDirectory->FullPath();
                 ShellExecuteW(hWnd, L"explore", directory.c_str(), NULL, NULL, SW_SHOWNORMAL);
             }
         }
@@ -1395,7 +1363,7 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 
     case WM_PAINT:
         BeginPaint(hWnd, &ps);
-        if (!gbCreate) {
+        if (!g_app.created) {
             startup();
         } else {
             drawScene();
@@ -1417,7 +1385,7 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
         break;
 
     case WM_SIZE:
-        if (IsScanning() && !gbCreate) {
+        if (IsScanning() && !g_app.created) {
             RECT rect;
             GetClientRect(hWnd, &rect);
             resize(0, 0, rect.right, rect.bottom);
@@ -1430,14 +1398,14 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
     case WM_CLOSE:
         StopActiveWatcher();
         SupersedeActiveScan();
-        if (gW.hRC) {
-            wglDeleteContext(gW.hRC);
+        if (g_app.window.hRC) {
+            wglDeleteContext(g_app.window.hRC);
         }
-        if (gW.hDC) {
-            ReleaseDC(hWnd, gW.hDC);
+        if (g_app.window.hDC) {
+            ReleaseDC(hWnd, g_app.window.hDC);
         }
-        gW.hRC = 0;
-        gW.hDC = 0;
+        g_app.window.hRC = 0;
+        g_app.window.hDC = 0;
 
         DestroyWindow(hWnd);
         break;
@@ -1446,11 +1414,11 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
         StopActiveWatcher();
         SupersedeActiveScan();
         KillFont();
-        if (gW.hRC) {
-            wglDeleteContext(gW.hRC);
+        if (g_app.window.hRC) {
+            wglDeleteContext(g_app.window.hRC);
         }
-        if (gW.hDC) {
-            ReleaseDC(hWnd, gW.hDC);
+        if (g_app.window.hDC) {
+            ReleaseDC(hWnd, g_app.window.hDC);
         }
 
         PostQuitMessage(0);
@@ -1465,13 +1433,13 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
         if (!IsScanning()) {
             manage_WM_LBUTTONDOWN(hWnd, wParam, lParam);
 
-            if (g_foundDirectory && g_foundDirectory->Step() != 1) {
-                g_currentDirectory = g_foundDirectory;
-            } else if (g_foundDirectory && g_foundDirectory->Step() == 1) {
-                g_currentDirectory = RootDirectory();
+            if (g_app.foundDirectory && g_app.foundDirectory->Step() != 1) {
+                g_app.currentDirectory = g_app.foundDirectory;
+            } else if (g_app.foundDirectory && g_app.foundDirectory->Step() == 1) {
+                g_app.currentDirectory = RootDirectory();
             }
 
-            g_foundDirectory = NULL;
+            g_app.foundDirectory = NULL;
 
             drawScene();
         }
@@ -1495,7 +1463,7 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 #ifdef _DEBUG
         case 'R':
             if ((GetKeyState(VK_CONTROL) & 0x8000) && (GetKeyState(VK_SHIFT) & 0x8000)) {
-                DirectoryNode* targetDirectory = g_foundDirectory ? g_foundDirectory : g_currentDirectory;
+                DirectoryNode* targetDirectory = g_app.foundDirectory ? g_app.foundDirectory : g_app.currentDirectory;
                 if (targetDirectory) {
                     StartSubtreeScanFromPath(targetDirectory->FullPath());
                 }
@@ -1505,12 +1473,12 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 
         case 'D':
             if ((GetKeyState(VK_CONTROL) & 0x8000) && (GetKeyState(VK_SHIFT) & 0x8000)) {
-                DirectoryNode* targetDirectory = g_foundDirectory ? g_foundDirectory : g_currentDirectory;
+                DirectoryNode* targetDirectory = g_app.foundDirectory ? g_app.foundDirectory : g_app.currentDirectory;
                 if (targetDirectory) {
                     if (!MarkNearestDirectoryDirtyFromPath(targetDirectory->FullPath())) {
                         MarkDirectoryDirectDirty(targetDirectory);
                     }
-                    g_scanStatus = L"Marked cached directory stale.";
+                    g_app.scanStatus = L"Marked cached directory stale.";
                     drawScene();
                 }
                 break;
@@ -1519,10 +1487,10 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 
         case 'C':
             if ((GetKeyState(VK_CONTROL) & 0x8000) && (GetKeyState(VK_SHIFT) & 0x8000)) {
-                DirectoryNode* targetDirectory = g_foundDirectory ? g_foundDirectory : g_currentDirectory;
+                DirectoryNode* targetDirectory = g_app.foundDirectory ? g_app.foundDirectory : g_app.currentDirectory;
                 if (targetDirectory) {
                     ClearDirtySubtree(targetDirectory);
-                    g_scanStatus = L"Cleared cached stale state.";
+                    g_app.scanStatus = L"Cleared cached stale state.";
                     drawScene();
                 }
                 break;
@@ -1531,7 +1499,7 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 
         case VK_DELETE:
             if ((GetKeyState(VK_CONTROL) & 0x8000) && (GetKeyState(VK_SHIFT) & 0x8000)) {
-                DirectoryNode* targetDirectory = g_foundDirectory ? g_foundDirectory : g_currentDirectory;
+                DirectoryNode* targetDirectory = g_app.foundDirectory ? g_app.foundDirectory : g_app.currentDirectory;
                 if (targetDirectory) {
                     ApplyKnownDirectoryDeleteFromPath(targetDirectory->FullPath());
                 }
@@ -1632,13 +1600,13 @@ GLvoid resize(GLsizei x, GLsizei y, GLsizei width, GLsizei height)
     glViewport(x, y, width, height);
     if (width > height) {
         aspect = (GLfloat)width / height;
-        g_projectionWidth = 6.0 * aspect;
+        g_app.projectionWidth = 6.0 * aspect;
         glMatrixMode(GL_PROJECTION);
         glLoadIdentity();
         gluOrtho2D(-3.0 * aspect, 3.0 * aspect, -3.0, 3.0);
     } else {
         aspect = (GLfloat)height / width;
-        g_projectionWidth = 6.0;
+        g_app.projectionWidth = 6.0;
         glMatrixMode(GL_PROJECTION);
         glLoadIdentity();
         gluOrtho2D(-3.0, 3.0, -3.0 * aspect, 3.0 * aspect);
@@ -1676,7 +1644,7 @@ DWORD WINAPI createObjects(LPVOID lpParam)
         const std::wstring displayName =
             request->kind == ScanRequestKind::Subtree ? request->displayName : request->rootPath;
         std::wstring scanPath = ScannerPathFromRoot(scanRoot);
-        g_directoryScanner.Scan(*result->root, scanPath, displayName, request->cancelFlag.get());
+        g_app.directoryScanner.Scan(*result->root, scanPath, displayName, request->cancelFlag.get());
         if (request->cancelFlag && request->cancelFlag->load()) {
             result->canceled = true;
             result->root.reset();
@@ -1684,7 +1652,7 @@ DWORD WINAPI createObjects(LPVOID lpParam)
     }
 
     ScanResult* postedResult = result.release();
-    if (!PostMessage(gW.hWnd, WM_COMPLETE, 0, reinterpret_cast<LPARAM>(postedResult))) {
+    if (!PostMessage(g_app.window.hWnd, WM_COMPLETE, 0, reinterpret_cast<LPARAM>(postedResult))) {
         delete postedResult;
     }
 
@@ -1693,8 +1661,8 @@ DWORD WINAPI createObjects(LPVOID lpParam)
 
 DWORD WINAPI deleteObjects()
 {
-    if (g_currentDirectory) {
-        g_currentDirectory->ClearChildren();
+    if (g_app.currentDirectory) {
+        g_app.currentDirectory->ClearChildren();
     }
     return 0;
 }
@@ -1710,10 +1678,10 @@ GLvoid initializeGL()
 GLvoid drawScene(GLvoid)
 {
     DirectoryNode* rootDirectory = RootDirectory();
-    if (!g_currentDirectory) {
-        g_currentDirectory = rootDirectory;
+    if (!g_app.currentDirectory) {
+        g_app.currentDirectory = rootDirectory;
     }
-    if (!g_currentDirectory) {
+    if (!g_app.currentDirectory) {
         return;
     }
 
@@ -1723,27 +1691,27 @@ GLvoid drawScene(GLvoid)
     //
     glTranslated(0.0, 0.0, -0.9);
 
-    RadialLayout::Paint(*g_currentDirectory, g_radialRenderer, 360.0f, 0, 1, 0, false);
+    RadialLayout::Paint(*g_app.currentDirectory, g_app.radialRenderer, 360.0f, 0, 1, 0, false);
     // todo fix this double call and use vertex buffer
 
     glPopMatrix();
 
-    if (g_foundDirectory) {
+    if (g_app.foundDirectory) {
 
-        g_radialRenderer.Repaint(*g_foundDirectory, true);
+        g_app.radialRenderer.Repaint(*g_app.foundDirectory, true);
 
         const std::string status = W2U(CurrentStatusText());
 
-        if (g_currentDirectory != rootDirectory) {
-            g_radialRenderer.StatusMessage(*g_foundDirectory, status.c_str(), "UP");
+        if (g_app.currentDirectory != rootDirectory) {
+            g_app.radialRenderer.StatusMessage(*g_app.foundDirectory, status.c_str(), "UP");
         } else {
-            g_radialRenderer.StatusMessage(*g_foundDirectory, status.c_str(), " ");
+            g_app.radialRenderer.StatusMessage(*g_app.foundDirectory, status.c_str(), " ");
         }
     } else {
 
         const std::string status = W2U(CurrentStatusText());
 
-        g_radialRenderer.StatusMessage(*g_currentDirectory, status.c_str(), " ");
+        g_app.radialRenderer.StatusMessage(*g_app.currentDirectory, status.c_str(), " ");
     }
 
     SWAPBUFFERS;

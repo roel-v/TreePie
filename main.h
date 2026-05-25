@@ -1,4 +1,6 @@
 
+#pragma once
+
 /**********************************************************
 FILE:	main.h
 AUTHOR:	Marco Borgna
