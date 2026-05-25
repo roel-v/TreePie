@@ -128,3 +128,44 @@ Not manually verified:
 - Confirm timestamp-only changes do not mark dirty.
 - Change roots and confirm old-root batches are ignored.
 - Close while watching and confirm clean shutdown with no late UI posts.
+
+## Phase 4
+
+Implemented the conservative refresh scheduler state model for watcher event pressure.
+
+Code changes:
+
+- `main.cpp`
+  - Added scheduler states: `Idle`, `Pending`, `Refreshing`, `Cooldown`, and `Suppressed`.
+  - Added a rolling 10 second event-pressure window with a storm threshold of more than 20 events.
+  - Added one scheduler timer for pending/cooldown deadlines; event batches do not create per-event timers.
+  - Low-volume watcher batches enter pending state, preserve dirty styling, and then return to dirty/idle status after a
+    short quiet window.
+  - High-volume batches enter cooldown and collapse event handling to a root dirty mark instead of mapping every path.
+  - Cooldown uses stepwise backoff:
+    - first storm: about 30 seconds quiet time;
+    - second storm: about 2 minutes quiet time;
+    - later storm: suppression.
+  - During cooldown, new low-volume events extend the quiet deadline; new storms escalate the backoff.
+  - Suppression keeps marking the tree stale cheaply, shows manual `F5` recovery status, and does not start scans.
+  - Successful full-root publish clears dirty state and resets scheduler cooldown/suppression state.
+  - Status text now includes scheduler state such as pending, cooldown remaining time, and suppressed/manual recovery.
+
+Verification:
+
+- Debug compile target passed with the installed VS 2022 `v143` toolset override:
+  `MSBuild.exe TreePie.vcxproj /t:ClCompile /p:Configuration=Debug /p:Platform=x64 /p:PlatformToolset=v143 /m`
+- Release compile target passed with the installed VS 2022 `v143` toolset override:
+  `MSBuild.exe TreePie.vcxproj /t:ClCompile /p:Configuration=Release /p:Platform=x64 /p:PlatformToolset=v143 /m`
+
+Full build limitation:
+
+- Full builds are still limited by the local `v143`/project `v145` and current vcpkg `vc145` mismatch documented in
+  phase 1.
+
+Not manually verified:
+
+- Generate more than 20 events in 10 seconds and confirm cooldown status.
+- Repeat churn and confirm escalation to 2 minute cooldown and then suppression.
+- Confirm manual `F5` remains responsive during or immediately after a storm.
+- Confirm sustained churn does not queue repeated scans.

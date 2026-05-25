@@ -33,6 +33,7 @@ Copyright (c) 2001/2009, Marco Borgna (mailto:borgna.marco@gmail.com)
 #include <algorithm>
 #include <atomic>
 #include <cwctype>
+#include <deque>
 #include <filesystem>
 #include <memory>
 #include <system_error>
@@ -55,6 +56,7 @@ WCHAR szAppName[] = L"TreePie";
 #define HEIGHT 400
 #define WM_COMPLETE (WM_USER + 0)
 #define WM_WATCHER_BATCH (WM_USER + 3)
+#define TIMER_REFRESH_SCHEDULER 1
 
 LRESULT CALLBACK MainWndProc(HWND, UINT, WPARAM, LPARAM);
 BOOL bSetupPixelFormat(HDC);
@@ -94,6 +96,14 @@ enum class WatcherStatus {
     Suppressed
 };
 
+enum class RefreshSchedulerState {
+    Idle,
+    Pending,
+    Refreshing,
+    Cooldown,
+    Suppressed
+};
+
 enum class ScanRequestKind {
     FullRoot,
     Subtree
@@ -121,6 +131,15 @@ struct ScanResult {
     INT64 oldTargetSize;
     bool targetMissing;
     bool canceled;
+};
+
+struct RefreshScheduler {
+    RefreshSchedulerState state;
+    std::deque<ULONGLONG> eventTicks;
+    unsigned long dirtyGeneration;
+    int cooldownLevel;
+    ULONGLONG quietUntilTick;
+    std::wstring suppressionReason;
 };
 
 bool IsDirectorySeparator(wchar_t character)
@@ -281,12 +300,19 @@ bool g_watchEnabled = false;
 WatcherStatus g_watcherStatus = WatcherStatus::Disabled;
 unsigned long g_activeWatcherGeneration = 0;
 std::wstring g_activeWatcherRoot;
+RefreshScheduler g_refreshScheduler = {RefreshSchedulerState::Idle, std::deque<ULONGLONG>(), 0, 0, 0, std::wstring()};
 ScanRequestKind g_activeScanKind = ScanRequestKind::FullRoot;
 std::shared_ptr<std::atomic_bool> g_activeCancelFlag;
 winmain gW;
 
 namespace {
 std::unordered_map<std::wstring, DirectoryNode*> g_directoryPathIndex;
+
+const ULONGLONG kSchedulerWindowMilliseconds = 10000;
+const size_t kSchedulerStormEventThreshold = 20;
+const ULONGLONG kSchedulerPendingQuietMilliseconds = 2000;
+const ULONGLONG kSchedulerFirstCooldownMilliseconds = 30000;
+const ULONGLONG kSchedulerSecondCooldownMilliseconds = 120000;
 
 void SetWatchMode(bool enabled)
 {
@@ -328,6 +354,67 @@ void AppendStatusPart(std::wstring& status, const std::wstring& part)
 
     status += L" - ";
     status += part;
+}
+
+ULONGLONG SchedulerNow()
+{
+    return GetTickCount64();
+}
+
+std::wstring FormatSeconds(ULONGLONG milliseconds)
+{
+    const ULONGLONG seconds = (milliseconds + 999) / 1000;
+    wchar_t buffer[32];
+    swprintf_s(buffer, L"%llus", seconds);
+    return buffer;
+}
+
+void KillRefreshSchedulerTimer()
+{
+    if (gW.hWnd) {
+        KillTimer(gW.hWnd, TIMER_REFRESH_SCHEDULER);
+    }
+}
+
+void ScheduleRefreshSchedulerTimer(ULONGLONG now)
+{
+    if (!gW.hWnd || g_refreshScheduler.quietUntilTick == 0) {
+        return;
+    }
+
+    ULONGLONG delay = g_refreshScheduler.quietUntilTick > now ? g_refreshScheduler.quietUntilTick - now : 1;
+    if (delay > USER_TIMER_MAXIMUM) {
+        delay = USER_TIMER_MAXIMUM;
+    }
+    SetTimer(gW.hWnd, TIMER_REFRESH_SCHEDULER, static_cast<UINT>(delay), NULL);
+}
+
+ULONGLONG CurrentCooldownMilliseconds()
+{
+    return g_refreshScheduler.cooldownLevel <= 1 ? kSchedulerFirstCooldownMilliseconds
+                                                 : kSchedulerSecondCooldownMilliseconds;
+}
+
+std::wstring SchedulerStatusText()
+{
+    const ULONGLONG now = SchedulerNow();
+    switch (g_refreshScheduler.state) {
+    case RefreshSchedulerState::Idle:
+        return std::wstring();
+    case RefreshSchedulerState::Pending:
+        return L"refresh: pending";
+    case RefreshSchedulerState::Refreshing:
+        return L"refresh: scanning";
+    case RefreshSchedulerState::Cooldown:
+        if (g_refreshScheduler.quietUntilTick > now) {
+            return L"refresh: cooldown " + FormatSeconds(g_refreshScheduler.quietUntilTick - now);
+        }
+        return L"refresh: cooldown";
+    case RefreshSchedulerState::Suppressed:
+        return L"refresh: suppressed; press F5";
+    }
+
+    return std::wstring();
 }
 
 DirectoryNode* RootDirectory()
@@ -517,11 +604,170 @@ void MarkRootDirectoryDirty()
     MarkDirectoryDirectDirty(RootDirectory());
 }
 
+void PruneSchedulerEventTicks(ULONGLONG now)
+{
+    while (!g_refreshScheduler.eventTicks.empty() &&
+           now - g_refreshScheduler.eventTicks.front() > kSchedulerWindowMilliseconds) {
+        g_refreshScheduler.eventTicks.pop_front();
+    }
+}
+
+size_t WatcherBatchPressure(const WatcherEventBatch& batch)
+{
+    size_t pressure = batch.events.size();
+    if (batch.overflow || batch.malformed || batch.runtimeFailure) {
+        ++pressure;
+    }
+    return pressure == 0 ? 1 : pressure;
+}
+
+size_t AddSchedulerEventPressure(size_t eventPressure, ULONGLONG now)
+{
+    PruneSchedulerEventTicks(now);
+    const size_t cappedPressure =
+        eventPressure > kSchedulerStormEventThreshold + 1 ? kSchedulerStormEventThreshold + 1 : eventPressure;
+    for (size_t index = 0; index < cappedPressure; ++index) {
+        g_refreshScheduler.eventTicks.push_back(now);
+    }
+    PruneSchedulerEventTicks(now);
+    return g_refreshScheduler.eventTicks.size();
+}
+
+void EnterSchedulerSuppression(const std::wstring& reason)
+{
+    g_refreshScheduler.state = RefreshSchedulerState::Suppressed;
+    g_refreshScheduler.eventTicks.clear();
+    g_refreshScheduler.quietUntilTick = 0;
+    g_refreshScheduler.suppressionReason = reason;
+    g_watcherStatus = WatcherStatus::Suppressed;
+    g_scanStatus = reason.empty() ? L"Auto refresh paused; press F5 to rescan." : reason;
+    KillRefreshSchedulerTimer();
+}
+
+void EnterSchedulerCooldown(ULONGLONG now)
+{
+    if (g_refreshScheduler.cooldownLevel >= 2) {
+        EnterSchedulerSuppression(L"Auto refresh paused after repeated filesystem churn; press F5 to rescan.");
+        return;
+    }
+
+    ++g_refreshScheduler.cooldownLevel;
+    g_refreshScheduler.state = RefreshSchedulerState::Cooldown;
+    g_refreshScheduler.eventTicks.clear();
+    g_refreshScheduler.quietUntilTick = now + CurrentCooldownMilliseconds();
+    g_watcherStatus = WatcherStatus::Cooldown;
+    g_scanStatus = L"Filesystem churn detected; refresh cooldown active.";
+    ScheduleRefreshSchedulerTimer(now);
+}
+
+void ExtendSchedulerCooldown(ULONGLONG now)
+{
+    g_refreshScheduler.quietUntilTick = now + CurrentCooldownMilliseconds();
+    g_watcherStatus = WatcherStatus::Cooldown;
+    ScheduleRefreshSchedulerTimer(now);
+}
+
+void EnterSchedulerPending(ULONGLONG now)
+{
+    if (g_refreshScheduler.state == RefreshSchedulerState::Suppressed ||
+        g_refreshScheduler.state == RefreshSchedulerState::Cooldown) {
+        return;
+    }
+
+    g_refreshScheduler.state = gScanning ? RefreshSchedulerState::Refreshing : RefreshSchedulerState::Pending;
+    g_refreshScheduler.quietUntilTick = now + kSchedulerPendingQuietMilliseconds;
+    g_watcherStatus = WatcherStatus::Dirty;
+    ScheduleRefreshSchedulerTimer(now);
+}
+
+bool AccountWatcherBatchForScheduler(const WatcherEventBatch& batch)
+{
+    const ULONGLONG now = SchedulerNow();
+    ++g_refreshScheduler.dirtyGeneration;
+
+    if (g_refreshScheduler.state == RefreshSchedulerState::Suppressed) {
+        g_watcherStatus = WatcherStatus::Suppressed;
+        return false;
+    }
+
+    const size_t rollingEventCount = AddSchedulerEventPressure(WatcherBatchPressure(batch), now);
+    if (rollingEventCount > kSchedulerStormEventThreshold) {
+        EnterSchedulerCooldown(now);
+        return false;
+    }
+
+    if (g_refreshScheduler.state == RefreshSchedulerState::Cooldown) {
+        ExtendSchedulerCooldown(now);
+        return false;
+    }
+
+    EnterSchedulerPending(now);
+    return true;
+}
+
+void ResetRefreshSchedulerAfterFullPublish()
+{
+    g_refreshScheduler.state = RefreshSchedulerState::Idle;
+    g_refreshScheduler.eventTicks.clear();
+    g_refreshScheduler.dirtyGeneration = 0;
+    g_refreshScheduler.cooldownLevel = 0;
+    g_refreshScheduler.quietUntilTick = 0;
+    g_refreshScheduler.suppressionReason.clear();
+    KillRefreshSchedulerTimer();
+}
+
+void NoteScanStartedForScheduler()
+{
+    if (!g_watchEnabled || g_refreshScheduler.state == RefreshSchedulerState::Suppressed) {
+        return;
+    }
+
+    g_refreshScheduler.state = RefreshSchedulerState::Refreshing;
+    g_refreshScheduler.quietUntilTick = 0;
+    KillRefreshSchedulerTimer();
+}
+
+void HandleRefreshSchedulerTimer()
+{
+    const ULONGLONG now = SchedulerNow();
+    if (g_refreshScheduler.quietUntilTick != 0 && now < g_refreshScheduler.quietUntilTick) {
+        ScheduleRefreshSchedulerTimer(now);
+        return;
+    }
+
+    if (g_refreshScheduler.state == RefreshSchedulerState::Pending ||
+        g_refreshScheduler.state == RefreshSchedulerState::Refreshing) {
+        if (g_refreshScheduler.state == RefreshSchedulerState::Refreshing && gScanning) {
+            g_refreshScheduler.quietUntilTick = now + kSchedulerPendingQuietMilliseconds;
+            ScheduleRefreshSchedulerTimer(now);
+            return;
+        }
+
+        g_refreshScheduler.state = RefreshSchedulerState::Idle;
+        g_refreshScheduler.quietUntilTick = 0;
+        g_watcherStatus = WatcherStatus::Dirty;
+        g_scanStatus = L"Filesystem changes detected.";
+        KillRefreshSchedulerTimer();
+        drawScene();
+        return;
+    }
+
+    if (g_refreshScheduler.state == RefreshSchedulerState::Cooldown) {
+        g_refreshScheduler.state = RefreshSchedulerState::Idle;
+        g_refreshScheduler.quietUntilTick = 0;
+        g_watcherStatus = WatcherStatus::Dirty;
+        g_scanStatus = L"Refresh cooldown ended; press F5 to rescan.";
+        KillRefreshSchedulerTimer();
+        drawScene();
+    }
+}
+
 void StopActiveWatcher()
 {
     StopDirectoryWatcher();
     g_activeWatcherRoot.clear();
     ++g_activeWatcherGeneration;
+    ResetRefreshSchedulerAfterFullPublish();
     g_watcherStatus = g_watchEnabled ? WatcherStatus::EnabledPendingRoot : WatcherStatus::Disabled;
 }
 
@@ -590,32 +836,47 @@ void HandleWatcherBatch(WatcherEventBatch& batch)
 
     bool uncertain = batch.overflow || batch.malformed;
     size_t markedCount = 0;
-    for (std::vector<WatcherEventRecord>::const_iterator event = batch.events.begin(); event != batch.events.end();
-         ++event) {
-        if (event->relativePath.empty()) {
-            MarkRootDirectoryDirty();
-            uncertain = true;
-            ++markedCount;
-            continue;
-        }
-
-        if (MarkNearestDirectoryDirtyFromPath(WatcherEventAbsolutePath(batch, *event))) {
-            ++markedCount;
-        } else {
-            MarkRootDirectoryDirty();
-            uncertain = true;
-            ++markedCount;
-        }
-    }
-
-    if (uncertain) {
+    const bool mapSpecificEvents = AccountWatcherBatchForScheduler(batch);
+    if (!mapSpecificEvents) {
         MarkRootDirectoryDirty();
+        uncertain = true;
+        markedCount = 1;
+    } else {
+        for (std::vector<WatcherEventRecord>::const_iterator event = batch.events.begin(); event != batch.events.end();
+             ++event) {
+            if (event->relativePath.empty()) {
+                MarkRootDirectoryDirty();
+                uncertain = true;
+                ++markedCount;
+                continue;
+            }
+
+            if (MarkNearestDirectoryDirtyFromPath(WatcherEventAbsolutePath(batch, *event))) {
+                ++markedCount;
+            } else {
+                MarkRootDirectoryDirty();
+                uncertain = true;
+                ++markedCount;
+            }
+        }
+
+        if (uncertain) {
+            MarkRootDirectoryDirty();
+        }
     }
 
     if (markedCount > 0 || uncertain) {
-        g_watcherStatus = WatcherStatus::Dirty;
-        g_scanStatus =
-            uncertain ? L"Filesystem changes uncertain; press F5 to rescan." : L"Filesystem changes detected.";
+        if (g_refreshScheduler.state == RefreshSchedulerState::Suppressed) {
+            g_watcherStatus = WatcherStatus::Suppressed;
+            g_scanStatus = L"Auto refresh paused; press F5 to rescan.";
+        } else if (g_refreshScheduler.state == RefreshSchedulerState::Cooldown) {
+            g_watcherStatus = WatcherStatus::Cooldown;
+            g_scanStatus = L"Filesystem churn detected; refresh cooldown active.";
+        } else {
+            g_watcherStatus = WatcherStatus::Dirty;
+            g_scanStatus =
+                uncertain ? L"Filesystem changes uncertain; press F5 to rescan." : L"Filesystem changes detected.";
+        }
         drawScene();
     }
 }
@@ -671,6 +932,7 @@ bool StartScanRequest(std::unique_ptr<ScanRequest> request, const std::wstring& 
     g_scanStatus = status;
     g_foundDirectory = 0;
     gScanning = true;
+    NoteScanStartedForScheduler();
 
     DWORD threadId = 0;
     HANDLE thread = CreateThread(NULL, 0, createObjects, request.get(), 0, &threadId);
@@ -831,6 +1093,7 @@ void PublishScanResult(ScanResult& result)
     g_foundDirectory = 0;
     RebuildDirectoryPathIndex();
     ClearAllDirtyState();
+    ResetRefreshSchedulerAfterFullPublish();
     gbCreate = true;
 
     if (!result.status.empty()) {
@@ -853,6 +1116,7 @@ std::wstring CurrentStatusText()
 
     AppendStatusPart(status, g_scanStatus);
     AppendStatusPart(status, WatcherStatusText());
+    AppendStatusPart(status, SchedulerStatusText());
 
     return status;
 }
@@ -1214,6 +1478,13 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
         break;
     case WM_WATCHER_BATCH:
         manage_WM_WATCHER_BATCH(hWnd, wParam, lParam);
+        break;
+    case WM_TIMER:
+        if (wParam == TIMER_REFRESH_SCHEDULER) {
+            HandleRefreshSchedulerTimer();
+            break;
+        }
+        lRet = DefWindowProc(hWnd, uMsg, wParam, lParam);
         break;
 
     case WM_SIZE:
