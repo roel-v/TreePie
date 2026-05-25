@@ -169,3 +169,44 @@ Not manually verified:
 - Repeat churn and confirm escalation to 2 minute cooldown and then suppression.
 - Confirm manual `F5` remains responsive during or immediately after a storm.
 - Confirm sustained churn does not queue repeated scans.
+
+## Phase 5
+
+Implemented the strict cheap-repair path for isolated known directory deletes.
+
+Code changes:
+
+- `main.cpp`
+  - Added classification for isolated watcher batches containing exactly one `FILE_ACTION_REMOVED` event.
+  - Confirms the removed path maps to an indexed non-root `DirectoryNode` before mutating the cached tree.
+  - Rejects root deletes, unknown paths, repeated delete records, mixed create/delete/rename batches, empty paths,
+    malformed/overflow/failure batches, and active scans.
+  - Allows cheap cached delete repair in scheduler `Idle`, `Pending`, and `Cooldown` states.
+  - Blocks cached delete repair in `Suppressed` and while scanning; those cases only mark stale state.
+  - Reuses the cached delete helper to move current/hover pointers out of the removed subtree, subtract cached size from
+    ancestors, sort the parent, rebuild the path index, recompute aggregate dirty state, and redraw after coherent
+    state.
+  - Avoids using the path-based cached-delete helper for watcher events so ambiguous or unknown deletes do not surprise
+    start a full root rescan.
+  - Clears a pending scheduler timer after a successful cheap repair, while preserving cooldown when repair occurs
+    during cooldown.
+
+Verification:
+
+- Debug compile target passed with the installed VS 2022 `v143` toolset override:
+  `MSBuild.exe TreePie.vcxproj /t:ClCompile /p:Configuration=Debug /p:Platform=x64 /p:PlatformToolset=v143 /m`
+- Release compile target passed with the installed VS 2022 `v143` toolset override:
+  `MSBuild.exe TreePie.vcxproj /t:ClCompile /p:Configuration=Release /p:Platform=x64 /p:PlatformToolset=v143 /m`
+
+Full build limitation:
+
+- Full builds are still limited by the local `v143`/project `v145` and current vcpkg `vc145` mismatch documented in
+  phase 1.
+
+Not manually verified:
+
+- Delete a known large directory from Explorer and confirm cached-tree removal without full rescan.
+- Delete the current zoomed directory and confirm current view moves to an ancestor.
+- Trigger known delete during cooldown and confirm it can apply.
+- Trigger known delete during suppression and confirm it only marks dirty/status.
+- Test mixed delete/recreate batches and confirm no unsafe mutation occurs.

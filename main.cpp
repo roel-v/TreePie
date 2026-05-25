@@ -285,6 +285,7 @@ StartupRootResult ResolveStartupRoot()
 
 DirectoryNode* RootDirectory();
 void RebuildDirectoryPathIndex();
+bool ApplyKnownDirectoryDelete(DirectoryNode* targetDirectory, const std::wstring& status, bool redraw);
 } // namespace
 
 std::unique_ptr<DirectoryNode> g_rootDirectory(new DirectoryNode());
@@ -604,6 +605,12 @@ void MarkRootDirectoryDirty()
     MarkDirectoryDirectDirty(RootDirectory());
 }
 
+bool TreeHasDirtyState()
+{
+    DirectoryNode* root = RootDirectory();
+    return root && (root->IsDirectDirty() || root->IsAggregateDirty());
+}
+
 void PruneSchedulerEventTicks(ULONGLONG now)
 {
     while (!g_refreshScheduler.eventTicks.empty() &&
@@ -762,6 +769,34 @@ void HandleRefreshSchedulerTimer()
     }
 }
 
+bool SchedulerAllowsKnownDeleteRepair()
+{
+    if (gScanning) {
+        return false;
+    }
+
+    switch (g_refreshScheduler.state) {
+    case RefreshSchedulerState::Idle:
+    case RefreshSchedulerState::Pending:
+    case RefreshSchedulerState::Cooldown:
+        return true;
+    case RefreshSchedulerState::Refreshing:
+    case RefreshSchedulerState::Suppressed:
+        return false;
+    }
+
+    return false;
+}
+
+void NoteCheapRepairCompleted()
+{
+    if (g_refreshScheduler.state == RefreshSchedulerState::Pending) {
+        g_refreshScheduler.state = RefreshSchedulerState::Idle;
+        g_refreshScheduler.quietUntilTick = 0;
+        KillRefreshSchedulerTimer();
+    }
+}
+
 void StopActiveWatcher()
 {
     StopDirectoryWatcher();
@@ -816,6 +851,45 @@ std::wstring WatcherEventAbsolutePath(const WatcherEventBatch& batch, const Watc
     return NormalizeRootPath(eventPath.wstring());
 }
 
+struct KnownDirectoryDeleteRepair {
+    DirectoryNode* directory;
+};
+
+KnownDirectoryDeleteRepair ClassifyKnownDirectoryDeleteRepair(const WatcherEventBatch& batch)
+{
+    KnownDirectoryDeleteRepair repair = {};
+    if (batch.overflow || batch.malformed || batch.runtimeFailure || batch.events.empty()) {
+        return repair;
+    }
+
+    size_t removedCount = 0;
+    std::wstring removedPath;
+    for (std::vector<WatcherEventRecord>::const_iterator event = batch.events.begin(); event != batch.events.end();
+         ++event) {
+        if (event->relativePath.empty()) {
+            return KnownDirectoryDeleteRepair();
+        }
+
+        if (event->action != FILE_ACTION_REMOVED) {
+            return KnownDirectoryDeleteRepair();
+        }
+
+        ++removedCount;
+        if (removedCount > 1) {
+            return KnownDirectoryDeleteRepair();
+        }
+        removedPath = WatcherEventAbsolutePath(batch, *event);
+    }
+
+    DirectoryNode* directory = FindIndexedDirectory(removedPath);
+    if (!directory || directory == RootDirectory()) {
+        return KnownDirectoryDeleteRepair();
+    }
+
+    repair.directory = directory;
+    return repair;
+}
+
 void HandleWatcherBatch(WatcherEventBatch& batch)
 {
     if (batch.generation != g_activeWatcherGeneration ||
@@ -836,7 +910,23 @@ void HandleWatcherBatch(WatcherEventBatch& batch)
 
     bool uncertain = batch.overflow || batch.malformed;
     size_t markedCount = 0;
+    const KnownDirectoryDeleteRepair knownDelete = ClassifyKnownDirectoryDeleteRepair(batch);
     const bool mapSpecificEvents = AccountWatcherBatchForScheduler(batch);
+    if (knownDelete.directory && SchedulerAllowsKnownDeleteRepair()) {
+        if (ApplyKnownDirectoryDelete(knownDelete.directory, L"Removed cached deleted directory.", false)) {
+            NoteCheapRepairCompleted();
+            if (g_refreshScheduler.state == RefreshSchedulerState::Cooldown) {
+                g_watcherStatus = WatcherStatus::Cooldown;
+            } else {
+                g_watcherStatus = TreeHasDirtyState() ? WatcherStatus::Dirty : WatcherStatus::WatchingActiveRoot;
+            }
+            drawScene();
+            return;
+        }
+
+        uncertain = true;
+    }
+
     if (!mapSpecificEvents) {
         MarkRootDirectoryDirty();
         uncertain = true;
@@ -999,7 +1089,9 @@ bool StartSubtreeScanFromPath(const std::wstring& path)
     return StartSubtreeScan(targetDirectory);
 }
 
-bool ApplyKnownDirectoryDelete(DirectoryNode* targetDirectory)
+bool ApplyKnownDirectoryDelete(DirectoryNode* targetDirectory,
+                               const std::wstring& status = L"Removed cached directory.",
+                               bool redraw = true)
 {
     if (!targetDirectory) {
         return false;
@@ -1033,8 +1125,10 @@ bool ApplyKnownDirectoryDelete(DirectoryNode* targetDirectory)
     parent->SortChildrenBySize();
     RebuildDirectoryPathIndex();
     RefreshAggregateDirtyState();
-    g_scanStatus = L"Removed cached directory.";
-    drawScene();
+    g_scanStatus = status;
+    if (redraw) {
+        drawScene();
+    }
     return true;
 }
 
