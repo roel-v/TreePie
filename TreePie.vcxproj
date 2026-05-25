@@ -145,6 +145,7 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="CommandLineOptions.cpp" />
+    <ClCompile Include="DirectoryModel.cpp" />
     <ClCompile Include="DirectoryNode.cpp" />
     <ClCompile Include="DirectoryScanner.cpp" />
     <ClCompile Include="main.cpp" />
@@ -158,6 +159,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="CommandLineOptions.h" />
+    <ClInclude Include="DirectoryModel.h" />
     <ClInclude Include="DirectoryNode.h" />
     <ClInclude Include="DirectoryScanner.h" />
     <ClInclude Include="main.h" />

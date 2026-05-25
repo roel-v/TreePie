@@ -20,6 +20,7 @@ Copyright (c) 2001/2009, Marco Borgna (mailto:borgna.marco@gmail.com)
 #include <stdio.h>
 #include <math.h>
 #include "CommandLineOptions.h"
+#include "DirectoryModel.h"
 #include "DirectoryNode.h"
 #include "DirectoryScanner.h"
 #include "OpenGLRadialRenderer.h"
@@ -35,7 +36,6 @@ Copyright (c) 2001/2009, Marco Borgna (mailto:borgna.marco@gmail.com)
 #include <deque>
 #include <filesystem>
 #include <memory>
-#include <unordered_map>
 #include <vector>
 
 bool DrawSplash();
@@ -136,9 +136,9 @@ bool StartSubtreeScan(DirectoryNode* targetDirectory);
 bool ApplyKnownDirectoryDelete(DirectoryNode* targetDirectory, const std::wstring& status, bool redraw);
 } // namespace
 
-std::unique_ptr<DirectoryNode> g_rootDirectory(new DirectoryNode());
+DirectoryModel g_directoryModel;
 DirectoryNode* g_foundDirectory = 0;
-DirectoryNode* g_currentDirectory = g_rootDirectory.get();
+DirectoryNode* g_currentDirectory = g_directoryModel.Root();
 DirectoryScanner g_directoryScanner;
 OpenGLRadialRenderer g_radialRenderer;
 HANDLE ghThread = 0;
@@ -156,8 +156,6 @@ std::shared_ptr<std::atomic_bool> g_activeCancelFlag;
 winmain gW;
 
 namespace {
-std::unordered_map<std::wstring, DirectoryNode*> g_directoryPathIndex;
-
 const ULONGLONG kSchedulerWindowMilliseconds = 10000;
 const size_t kSchedulerStormEventThreshold = 20;
 const ULONGLONG kSchedulerPendingQuietMilliseconds = 2000;
@@ -270,98 +268,37 @@ std::wstring SchedulerStatusText()
 
 DirectoryNode* RootDirectory()
 {
-    return g_rootDirectory.get();
-}
-
-void AddDirectoryToPathIndex(DirectoryNode& node)
-{
-    g_directoryPathIndex[DirectoryIndexKey(node.FullPath())] = &node;
-
-    const size_t childCount = node.ChildCount();
-    for (size_t index = 0; index < childCount; ++index) {
-        DirectoryNode* child = node.ChildAt(index);
-        if (child) {
-            AddDirectoryToPathIndex(*child);
-        }
-    }
+    return g_directoryModel.Root();
 }
 
 void RebuildDirectoryPathIndex()
 {
-    g_directoryPathIndex.clear();
-    DirectoryNode* root = RootDirectory();
-    if (root) {
-        AddDirectoryToPathIndex(*root);
-    }
+    g_directoryModel.RebuildPathIndex();
 }
 
 bool IsSameOrDescendantPath(const std::wstring& pathKey, const std::wstring& ancestorKey)
 {
-    if (pathKey == ancestorKey) {
-        return true;
-    }
-    if (ancestorKey.empty() || pathKey.size() <= ancestorKey.size()) {
-        return false;
-    }
-    if (pathKey.compare(0, ancestorKey.size(), ancestorKey) != 0) {
-        return false;
-    }
-    if (IsDirectorySeparator(ancestorKey.back())) {
-        return true;
-    }
-    return IsDirectorySeparator(pathKey[ancestorKey.size()]);
+    return DirectoryModel::IsSameOrDescendantPath(pathKey, ancestorKey);
 }
 
 bool IsInsideActiveRoot(const std::wstring& path)
 {
-    DirectoryNode* root = RootDirectory();
-    if (!root) {
-        return false;
-    }
-
-    return IsSameOrDescendantPath(DirectoryIndexKey(path), DirectoryIndexKey(root->FullPath()));
+    return g_directoryModel.IsInsideActiveRoot(path);
 }
 
 DirectoryNode* FindIndexedDirectory(const std::wstring& path)
 {
-    const std::unordered_map<std::wstring, DirectoryNode*>::iterator found =
-        g_directoryPathIndex.find(DirectoryIndexKey(path));
-    return found == g_directoryPathIndex.end() ? 0 : found->second;
+    return g_directoryModel.FindIndexedDirectory(path);
 }
 
 DirectoryNode* FindNearestIndexedDirectory(const std::wstring& path)
 {
-    std::filesystem::path candidate(NormalizeRootPath(path));
-    while (!candidate.empty()) {
-        const std::wstring candidatePath = NormalizeRootPath(candidate.wstring());
-        if (!IsInsideActiveRoot(candidatePath)) {
-            return 0;
-        }
-
-        DirectoryNode* indexedDirectory = FindIndexedDirectory(candidatePath);
-        if (indexedDirectory) {
-            return indexedDirectory;
-        }
-
-        const std::filesystem::path parent = candidate.parent_path();
-        if (parent == candidate) {
-            break;
-        }
-        candidate = parent;
-    }
-
-    return 0;
+    return g_directoryModel.FindNearestIndexedDirectory(path);
 }
 
 bool IsNodeInSubtree(DirectoryNode* node, DirectoryNode* subtreeRoot)
 {
-    for (DirectoryNode* current = node; current; current = current->Parent()) {
-        if (current == subtreeRoot) {
-            return true;
-        }
-    }
-
-    return false;
+    return DirectoryModel::IsNodeInSubtree(node, subtreeRoot);
 }
 
 std::wstring ParentDirectoryPath(const std::wstring& path)
@@ -386,73 +323,34 @@ DirectoryNode* CommonKnownAncestor(DirectoryNode* left, DirectoryNode* right)
     return 0;
 }
 
-bool RecomputeAggregateDirtyState(DirectoryNode& node)
-{
-    bool descendantDirty = false;
-    const size_t childCount = node.ChildCount();
-    for (size_t index = 0; index < childCount; ++index) {
-        DirectoryNode* child = node.ChildAt(index);
-        if (child && RecomputeAggregateDirtyState(*child)) {
-            descendantDirty = true;
-        }
-    }
-
-    node.SetAggregateDirty(descendantDirty);
-    return node.IsDirectDirty() || descendantDirty;
-}
-
 void RefreshAggregateDirtyState()
 {
-    DirectoryNode* root = RootDirectory();
-    if (root) {
-        RecomputeAggregateDirtyState(*root);
-    }
+    g_directoryModel.RefreshAggregateDirtyState();
 }
 
 void MarkDirectoryDirectDirty(DirectoryNode* directory)
 {
-    if (!directory) {
-        return;
-    }
-
-    directory->SetDirectDirty(true);
-    for (DirectoryNode* ancestor = directory->Parent(); ancestor; ancestor = ancestor->Parent()) {
-        ancestor->SetAggregateDirty(true);
-    }
+    g_directoryModel.MarkDirectoryDirectDirty(directory);
 }
 
 bool MarkNearestDirectoryDirtyFromPath(const std::wstring& path)
 {
-    DirectoryNode* directory = FindNearestIndexedDirectory(path);
-    if (!directory) {
-        return false;
-    }
-
-    MarkDirectoryDirectDirty(directory);
-    return true;
+    return g_directoryModel.MarkNearestDirectoryDirtyFromPath(path);
 }
 
 void ClearDirtySubtree(DirectoryNode* directory)
 {
-    if (!directory) {
-        return;
-    }
-
-    directory->ClearDirtyRecursive();
-    RefreshAggregateDirtyState();
+    g_directoryModel.ClearDirtySubtree(directory);
 }
 
 void ClearAllDirtyState()
 {
-    DirectoryNode* root = RootDirectory();
-    if (root) {
-        root->ClearDirtyRecursive();
-    }
+    g_directoryModel.ClearAllDirtyState();
 }
 
 void MarkRootDirectoryDirty()
 {
-    MarkDirectoryDirectDirty(RootDirectory());
+    g_directoryModel.MarkRootDirectoryDirty();
 }
 
 void MarkSchedulerUncertainDirty()
@@ -463,8 +361,7 @@ void MarkSchedulerUncertainDirty()
 
 bool TreeHasDirtyState()
 {
-    DirectoryNode* root = RootDirectory();
-    return root && (root->IsDirectDirty() || root->IsAggregateDirty());
+    return g_directoryModel.TreeHasDirtyState();
 }
 
 bool QueuePartialRepairCandidate(DirectoryNode* directory)
@@ -1213,7 +1110,7 @@ void PublishScanResult(ScanResult& result)
         return;
     }
 
-    g_rootDirectory = std::move(result.root);
+    g_directoryModel.ReplaceRoot(std::move(result.root));
     g_currentDirectory = RootDirectory();
     g_foundDirectory = 0;
     ClearAllDirtyState();
