@@ -243,7 +243,12 @@ void StopDirectoryWatcher()
         SetEvent(stopEvent);
     }
     if (thread) {
-        WaitForSingleObject(thread, 2000);
+        const DWORD waitStatus = WaitForSingleObject(thread, 2000);
+#ifdef _DEBUG
+        if (waitStatus == WAIT_TIMEOUT) {
+            OutputDebugStringW(L"TreePie watcher stop timed out; stale batches will be ignored by generation\n");
+        }
+#endif
         CloseHandle(thread);
     }
     if (stopEvent) {

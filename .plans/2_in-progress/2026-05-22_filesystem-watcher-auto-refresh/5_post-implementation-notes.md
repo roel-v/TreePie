@@ -253,3 +253,49 @@ Not manually verified:
 - Trigger a storm and confirm expensive repair is blocked by cooldown/suppression.
 - Press `F5` while a repair is pending/running and confirm manual refresh wins.
 - Confirm ambiguous rename still marks dirty and waits for manual recovery.
+
+## Phase 7
+
+Added hardening diagnostics and cleanup checks for the completed `--watch` pipeline.
+
+Code changes:
+
+- `main.cpp`
+  - Added `_DEBUG` tree/index consistency validation.
+  - Checks parent pointers, path-index entries, index count, index keys, direct/aggregate dirty coherence, and whether
+    current/hover pointers still point into the active root.
+  - Runs validation after dirty clearing, watcher dirty updates, watcher runtime failure, known-directory delete repair,
+    subtree publish, full publish, and debug dirty marking.
+  - Runtime watcher failure now marks scheduler state uncertain and clears the scheduler timer before status/redraw.
+- `watch.cpp`
+  - Added a `_DEBUG` trace when watcher stop exceeds the bounded wait, making shutdown stalls visible while relying on
+    generation checks to ignore stale batches.
+
+Verification:
+
+- Debug compile target passed with the installed VS 2022 `v143` toolset override:
+  `MSBuild.exe TreePie.vcxproj /t:ClCompile /p:Configuration=Debug /p:Platform=x64 /p:PlatformToolset=v143 /m`
+- Release compile target passed with the installed VS 2022 `v143` toolset override:
+  `MSBuild.exe TreePie.vcxproj /t:ClCompile /p:Configuration=Release /p:Platform=x64 /p:PlatformToolset=v143 /m`
+
+Full build limitation:
+
+- Full builds are still limited by the local `v143`/project `v145` and current vcpkg `vc145` mismatch documented in
+  phase 1.
+
+Not manually verified:
+
+- No `--watch` launch behavior.
+- `--watch` on a small root.
+- `--watch` on a busy root.
+- Root change while watcher batches, scheduler timer, or scan completion are pending.
+- Root disappearance or permission loss while watching.
+- App shutdown during watch and during scan/repair work.
+- Manual `F5` during cooldown and suppression.
+
+Known follow-up candidates:
+
+- Add a visible resume/re-enable action for suppressed auto refresh.
+- Add controlled same-parent directory rename repair after delete repair is proven stable.
+- Add a small local stress-test harness for watcher events so cooldown/suppression behavior can be verified without
+  manual Explorer interaction.
