@@ -156,6 +156,7 @@
     <ClCompile Include="ScanCoordinator.cpp" />
     <ClCompile Include="Splash.cpp" />
     <ClCompile Include="Utf8.cpp" />
+    <ClCompile Include="WatchCoordinator.cpp" />
     <ClCompile Include="watch.cpp" />
   </ItemGroup>
   <ItemGroup>
@@ -171,6 +172,7 @@
     <ClInclude Include="ScanCoordinator.h" />
     <ClInclude Include="resource.h" />
     <ClInclude Include="Utf8.h" />
+    <ClInclude Include="WatchCoordinator.h" />
     <ClInclude Include="Watcher.h" />
   </ItemGroup>
   <ItemGroup>

@@ -31,6 +31,7 @@ Copyright (c) 2001/2009, Marco Borgna (mailto:borgna.marco@gmail.com)
 #include "resource.h"
 #include "main.h"        // Classi di winmain
 #include "OpenfileBox.h" // Classi di winmain
+#include "WatchCoordinator.h"
 #include "Watcher.h"
 
 #include <deque>
@@ -71,16 +72,6 @@ DWORD WINAPI createObjects(LPVOID);
 void mb_log(const char*);
 
 namespace {
-enum class WatcherStatus {
-    Disabled,
-    EnabledPendingRoot,
-    WatchingActiveRoot,
-    Unavailable,
-    Dirty,
-    Cooldown,
-    Suppressed
-};
-
 enum class RefreshSchedulerState {
     Idle,
     Pending,
@@ -114,10 +105,7 @@ DirectoryScanner g_directoryScanner;
 OpenGLRadialRenderer g_radialRenderer;
 ScanCoordinator g_scanCoordinator;
 std::wstring g_scanStatus;
-bool g_watchEnabled = false;
-WatcherStatus g_watcherStatus = WatcherStatus::Disabled;
-unsigned long g_activeWatcherGeneration = 0;
-std::wstring g_activeWatcherRoot;
+WatchCoordinator g_watchCoordinator;
 RefreshScheduler g_refreshScheduler = {RefreshSchedulerState::Idle, std::deque<ULONGLONG>(), std::vector<std::wstring>(),
                                        0, 0, 0, false, false, std::wstring()};
 winmain gW;
@@ -132,34 +120,22 @@ const size_t kMaxPartialRepairsPerCycle = 1;
 
 void SetWatchMode(bool enabled)
 {
-    g_watchEnabled = enabled;
-    g_watcherStatus = enabled ? WatcherStatus::EnabledPendingRoot : WatcherStatus::Disabled;
+    g_watchCoordinator.SetEnabled(enabled);
+}
+
+bool IsWatchEnabled()
+{
+    return g_watchCoordinator.IsEnabled();
+}
+
+void SetWatcherStatus(WatcherStatus status)
+{
+    g_watchCoordinator.SetStatus(status);
 }
 
 std::wstring WatcherStatusText()
 {
-    if (!g_watchEnabled && g_watcherStatus == WatcherStatus::Disabled) {
-        return std::wstring();
-    }
-
-    switch (g_watcherStatus) {
-    case WatcherStatus::Disabled:
-        return L"watch: disabled";
-    case WatcherStatus::EnabledPendingRoot:
-        return L"watch: enabled (not active)";
-    case WatcherStatus::WatchingActiveRoot:
-        return L"watch: active";
-    case WatcherStatus::Unavailable:
-        return L"watch: unavailable";
-    case WatcherStatus::Dirty:
-        return L"watch: dirty";
-    case WatcherStatus::Cooldown:
-        return L"watch: cooldown";
-    case WatcherStatus::Suppressed:
-        return L"watch: suppressed";
-    }
-
-    return std::wstring();
+    return g_watchCoordinator.StatusText();
 }
 
 void AppendStatusPart(std::wstring& status, const std::wstring& part)
@@ -408,7 +384,7 @@ void EnterSchedulerSuppression(const std::wstring& reason)
     g_refreshScheduler.uncertainDirty = true;
     g_refreshScheduler.repairOverflow = false;
     g_refreshScheduler.suppressionReason = reason;
-    g_watcherStatus = WatcherStatus::Suppressed;
+    SetWatcherStatus(WatcherStatus::Suppressed);
     g_scanStatus = reason.empty() ? L"Auto refresh paused; press F5 to rescan." : reason;
     KillRefreshSchedulerTimer();
 }
@@ -426,7 +402,7 @@ void EnterSchedulerCooldown(ULONGLONG now)
     g_refreshScheduler.pendingRepairPaths.clear();
     g_refreshScheduler.quietUntilTick = now + CurrentCooldownMilliseconds();
     g_refreshScheduler.uncertainDirty = true;
-    g_watcherStatus = WatcherStatus::Cooldown;
+    SetWatcherStatus(WatcherStatus::Cooldown);
     g_scanStatus = L"Filesystem churn detected; refresh cooldown active.";
     ScheduleRefreshSchedulerTimer(now);
 }
@@ -434,7 +410,7 @@ void EnterSchedulerCooldown(ULONGLONG now)
 void ExtendSchedulerCooldown(ULONGLONG now)
 {
     g_refreshScheduler.quietUntilTick = now + CurrentCooldownMilliseconds();
-    g_watcherStatus = WatcherStatus::Cooldown;
+    SetWatcherStatus(WatcherStatus::Cooldown);
     ScheduleRefreshSchedulerTimer(now);
 }
 
@@ -447,7 +423,7 @@ void EnterSchedulerPending(ULONGLONG now)
 
     g_refreshScheduler.state = IsScanning() ? RefreshSchedulerState::Refreshing : RefreshSchedulerState::Pending;
     g_refreshScheduler.quietUntilTick = now + kSchedulerPendingQuietMilliseconds;
-    g_watcherStatus = WatcherStatus::Dirty;
+    SetWatcherStatus(WatcherStatus::Dirty);
     ScheduleRefreshSchedulerTimer(now);
 }
 
@@ -457,7 +433,7 @@ bool AccountWatcherBatchForScheduler(const WatcherEventBatch& batch)
     ++g_refreshScheduler.dirtyGeneration;
 
     if (g_refreshScheduler.state == RefreshSchedulerState::Suppressed) {
-        g_watcherStatus = WatcherStatus::Suppressed;
+        SetWatcherStatus(WatcherStatus::Suppressed);
         return false;
     }
 
@@ -539,7 +515,7 @@ void ResetRefreshSchedulerAfterFullPublish()
 
 void NoteScanStartedForScheduler()
 {
-    if (!g_watchEnabled || g_refreshScheduler.state == RefreshSchedulerState::Suppressed) {
+    if (!IsWatchEnabled() || g_refreshScheduler.state == RefreshSchedulerState::Suppressed) {
         return;
     }
 
@@ -571,7 +547,7 @@ void HandleRefreshSchedulerTimer()
 
         g_refreshScheduler.state = RefreshSchedulerState::Idle;
         g_refreshScheduler.quietUntilTick = 0;
-        g_watcherStatus = WatcherStatus::Dirty;
+        SetWatcherStatus(WatcherStatus::Dirty);
         if (g_scanStatus.empty()) {
             g_scanStatus = L"Filesystem changes detected.";
         }
@@ -583,7 +559,7 @@ void HandleRefreshSchedulerTimer()
     if (g_refreshScheduler.state == RefreshSchedulerState::Cooldown) {
         g_refreshScheduler.state = RefreshSchedulerState::Idle;
         g_refreshScheduler.quietUntilTick = 0;
-        g_watcherStatus = WatcherStatus::Dirty;
+        SetWatcherStatus(WatcherStatus::Dirty);
         g_scanStatus = L"Refresh cooldown ended; press F5 to rescan.";
         KillRefreshSchedulerTimer();
         drawScene();
@@ -673,16 +649,13 @@ void NoteSubtreeRefreshPublishedForScheduler()
 
 void StopActiveWatcher()
 {
-    StopDirectoryWatcher();
-    g_activeWatcherRoot.clear();
-    ++g_activeWatcherGeneration;
+    g_watchCoordinator.Stop();
     ResetRefreshSchedulerAfterFullPublish();
-    g_watcherStatus = g_watchEnabled ? WatcherStatus::EnabledPendingRoot : WatcherStatus::Disabled;
 }
 
 void StartWatcherForPublishedRoot()
 {
-    if (!g_watchEnabled) {
+    if (!IsWatchEnabled()) {
         StopActiveWatcher();
         return;
     }
@@ -696,24 +669,12 @@ void StartWatcherForPublishedRoot()
     const std::wstring rootPath = NormalizeRootPath(root->FullPath());
     if (rootPath.empty()) {
         StopActiveWatcher();
-        g_watcherStatus = WatcherStatus::Unavailable;
+        SetWatcherStatus(WatcherStatus::Unavailable);
         g_scanStatus = L"Filesystem watch unavailable.";
         return;
     }
 
-    if (IsDirectoryWatcherRunning() && DirectoryIndexKey(rootPath) == DirectoryIndexKey(g_activeWatcherRoot)) {
-        g_watcherStatus = WatcherStatus::WatchingActiveRoot;
-        return;
-    }
-
-    StopDirectoryWatcher();
-    g_activeWatcherRoot = rootPath;
-    const unsigned long watcherGeneration = ++g_activeWatcherGeneration;
-    if (StartDirectoryWatcher(gW.hWnd, WM_WATCHER_BATCH, rootPath, watcherGeneration)) {
-        g_watcherStatus = WatcherStatus::WatchingActiveRoot;
-    } else {
-        g_activeWatcherRoot.clear();
-        g_watcherStatus = WatcherStatus::Unavailable;
+    if (!g_watchCoordinator.Start(gW.hWnd, WM_WATCHER_BATCH, rootPath)) {
         g_scanStatus = L"Filesystem watch unavailable.";
     }
 }
@@ -766,19 +727,15 @@ KnownDirectoryDeleteRepair ClassifyKnownDirectoryDeleteRepair(const WatcherEvent
 
 void HandleWatcherBatch(WatcherEventBatch& batch)
 {
-    if (batch.generation != g_activeWatcherGeneration ||
-        DirectoryIndexKey(batch.rootPath) != DirectoryIndexKey(g_activeWatcherRoot)) {
+    if (!g_watchCoordinator.IsCurrentBatch(batch)) {
         return;
     }
 
     if (batch.runtimeFailure) {
-        StopDirectoryWatcher();
-        g_activeWatcherRoot.clear();
-        ++g_activeWatcherGeneration;
+        g_watchCoordinator.MarkRuntimeFailure();
         MarkRootDirectoryDirty();
         MarkSchedulerUncertainDirty();
         KillRefreshSchedulerTimer();
-        g_watcherStatus = WatcherStatus::Unavailable;
         g_scanStatus = L"Filesystem watch stopped; press F5 to rescan.";
         drawScene();
         return;
@@ -792,9 +749,9 @@ void HandleWatcherBatch(WatcherEventBatch& batch)
         if (ApplyKnownDirectoryDelete(knownDelete.directory, L"Removed cached deleted directory.", false)) {
             NoteCheapRepairCompleted();
             if (g_refreshScheduler.state == RefreshSchedulerState::Cooldown) {
-                g_watcherStatus = WatcherStatus::Cooldown;
+                SetWatcherStatus(WatcherStatus::Cooldown);
             } else {
-                g_watcherStatus = TreeHasDirtyState() ? WatcherStatus::Dirty : WatcherStatus::WatchingActiveRoot;
+                SetWatcherStatus(TreeHasDirtyState() ? WatcherStatus::Dirty : WatcherStatus::WatchingActiveRoot);
             }
             drawScene();
             return;
@@ -841,13 +798,13 @@ void HandleWatcherBatch(WatcherEventBatch& batch)
 
     if (markedCount > 0 || uncertain) {
         if (g_refreshScheduler.state == RefreshSchedulerState::Suppressed) {
-            g_watcherStatus = WatcherStatus::Suppressed;
+            SetWatcherStatus(WatcherStatus::Suppressed);
             g_scanStatus = L"Auto refresh paused; press F5 to rescan.";
         } else if (g_refreshScheduler.state == RefreshSchedulerState::Cooldown) {
-            g_watcherStatus = WatcherStatus::Cooldown;
+            SetWatcherStatus(WatcherStatus::Cooldown);
             g_scanStatus = L"Filesystem churn detected; refresh cooldown active.";
         } else {
-            g_watcherStatus = WatcherStatus::Dirty;
+            SetWatcherStatus(WatcherStatus::Dirty);
             g_scanStatus =
                 uncertain ? L"Filesystem changes uncertain; press F5 to rescan." : L"Filesystem changes detected.";
         }
@@ -1017,7 +974,7 @@ void PublishScanResult(ScanResult& result)
                 g_refreshScheduler.state = RefreshSchedulerState::Idle;
                 g_refreshScheduler.quietUntilTick = 0;
                 KillRefreshSchedulerTimer();
-                g_watcherStatus = WatcherStatus::Dirty;
+                SetWatcherStatus(WatcherStatus::Dirty);
                 g_scanStatus = L"Partial refresh failed; press F5 to rescan.";
             }
             return;
@@ -1299,7 +1256,7 @@ void manage_WM_COMPLETE(HWND hWnd, WPARAM wParam, LPARAM lParam)
 
     if (publishedFullRoot) {
         RebuildDirectoryPathIndex();
-        if (g_watchEnabled) {
+        if (IsWatchEnabled()) {
             StartWatcherForPublishedRoot();
             drawScene();
         }
