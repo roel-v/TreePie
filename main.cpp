@@ -19,9 +19,11 @@ Copyright (c) 2001/2009, Marco Borgna (mailto:borgna.marco@gmail.com)
 #include <commctrl.h>
 #include <stdio.h>
 #include <math.h>
+#include "CommandLineOptions.h"
 #include "DirectoryNode.h"
 #include "DirectoryScanner.h"
 #include "OpenGLRadialRenderer.h"
+#include "PathUtils.h"
 #include "RadialLayout.h"
 #include "Utf8.h"
 #include "resource.h"
@@ -29,14 +31,10 @@ Copyright (c) 2001/2009, Marco Borgna (mailto:borgna.marco@gmail.com)
 #include "OpenfileBox.h" // Classi di winmain
 #include "Watcher.h"
 
-#include <boost/program_options.hpp>
-#include <algorithm>
 #include <atomic>
-#include <cwctype>
 #include <deque>
 #include <filesystem>
 #include <memory>
-#include <system_error>
 #include <unordered_map>
 #include <vector>
 
@@ -73,19 +71,6 @@ DWORD WINAPI createObjects(LPVOID);
 void mb_log(const char*);
 
 namespace {
-struct StartupRootResult {
-    bool shouldOpenPicker;
-    bool watchEnabled;
-    std::wstring root;
-    std::wstring warning;
-};
-
-struct ParsedCommandLine {
-    bool watchEnabled;
-    std::vector<std::wstring> scanRoots;
-    std::wstring warning;
-};
-
 enum class WatcherStatus {
     Disabled,
     EnabledPendingRoot,
@@ -144,147 +129,6 @@ struct RefreshScheduler {
     bool repairOverflow;
     std::wstring suppressionReason;
 };
-
-bool IsDirectorySeparator(wchar_t character)
-{
-    return character == L'\\' || character == L'/';
-}
-
-std::wstring NormalizeSeparators(std::wstring path)
-{
-    std::replace(path.begin(), path.end(), L'/', L'\\');
-    return path;
-}
-
-std::wstring TrimNonRootTrailingSeparators(std::wstring path)
-{
-    path = NormalizeSeparators(path);
-
-    const std::wstring rootPath = std::filesystem::path(path).root_path().wstring();
-    const size_t minimumLength = rootPath.empty() ? 0 : rootPath.size();
-    while (path.size() > minimumLength && !path.empty() && IsDirectorySeparator(path.back())) {
-        path.pop_back();
-    }
-
-    return path;
-}
-
-std::wstring NormalizeRootPath(const std::wstring& path)
-{
-    if (path.empty()) {
-        return std::wstring();
-    }
-
-    std::error_code error;
-    std::filesystem::path absolutePath = std::filesystem::absolute(std::filesystem::path(path), error);
-    if (error) {
-        absolutePath = std::filesystem::path(path);
-    }
-
-    return TrimNonRootTrailingSeparators(absolutePath.lexically_normal().wstring());
-}
-
-std::wstring DirectoryIndexKey(const std::wstring& path)
-{
-    std::wstring key = NormalizeRootPath(path);
-    std::transform(key.begin(), key.end(), key.begin(), [](wchar_t character) {
-        return static_cast<wchar_t>(std::towlower(character));
-    });
-    return key;
-}
-
-std::wstring ScannerPathFromRoot(const std::wstring& rootPath)
-{
-    std::wstring scanPath = rootPath;
-    if (!scanPath.empty() && !IsDirectorySeparator(scanPath.back())) {
-        scanPath.push_back(L'\\');
-    }
-    return scanPath;
-}
-
-bool IsExistingDirectory(const std::wstring& path)
-{
-    std::error_code error;
-    const std::filesystem::path filesystemPath(path);
-    return std::filesystem::exists(filesystemPath, error) && !error &&
-           std::filesystem::is_directory(filesystemPath, error) && !error;
-}
-
-ParsedCommandLine ParseCommandLine()
-{
-    namespace po = boost::program_options;
-
-    ParsedCommandLine result = {};
-    int argumentCount = 0;
-    LPWSTR* arguments = CommandLineToArgvW(GetCommandLineW(), &argumentCount);
-    if (!arguments) {
-        result.warning = L"Could not parse command line.";
-        return result;
-    }
-
-    std::vector<std::wstring> tokens;
-    tokens.reserve(argumentCount > 1 ? argumentCount - 1 : 0);
-    for (int index = 1; index < argumentCount; ++index) {
-        tokens.push_back(arguments[index]);
-    }
-
-    LocalFree(arguments);
-
-    bool watchEnabled = false;
-    po::options_description options("TreePie options");
-    options.add_options()("watch", po::bool_switch(&watchEnabled), "enable filesystem watch mode")(
-        "scan-root", po::wvalue<std::vector<std::wstring>>(), "directory to scan");
-
-    po::positional_options_description positional;
-    positional.add("scan-root", -1);
-
-    try {
-        po::variables_map parsed;
-        po::store(po::wcommand_line_parser(tokens).options(options).positional(positional).run(), parsed);
-        po::notify(parsed);
-
-        if (parsed.count("scan-root") != 0) {
-            result.scanRoots = parsed["scan-root"].as<std::vector<std::wstring>>();
-        }
-        result.watchEnabled = watchEnabled;
-    } catch (const po::error&) {
-        result.warning = L"Invalid command line; choose a folder to scan.";
-    }
-
-    return result;
-}
-
-StartupRootResult ResolveStartupRoot()
-{
-    StartupRootResult result = {};
-    result.shouldOpenPicker = true;
-
-    const ParsedCommandLine parsed = ParseCommandLine();
-    if (!parsed.warning.empty()) {
-        result.warning = parsed.warning;
-        return result;
-    }
-    result.watchEnabled = parsed.watchEnabled;
-
-    if (parsed.scanRoots.empty()) {
-        return result;
-    }
-
-    if (parsed.scanRoots.size() > 1) {
-        result.warning = L"Multiple scan roots are not supported; choose one folder to scan.";
-        return result;
-    }
-
-    const std::wstring normalizedRoot = NormalizeRootPath(parsed.scanRoots.front());
-    if (!IsExistingDirectory(normalizedRoot)) {
-        result.warning = L"Scan root does not exist or is not a directory; choose a folder to scan.";
-        return result;
-    }
-
-    result.shouldOpenPicker = false;
-    result.root = normalizedRoot;
-    return result;
-}
 
 DirectoryNode* RootDirectory();
 void RebuildDirectoryPathIndex();

@@ -144,10 +144,12 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="CommandLineOptions.cpp" />
     <ClCompile Include="DirectoryNode.cpp" />
     <ClCompile Include="DirectoryScanner.cpp" />
     <ClCompile Include="main.cpp" />
     <ClCompile Include="OpenGLRadialRenderer.cpp" />
+    <ClCompile Include="PathUtils.cpp" />
     <ClCompile Include="OpenfileBox.cpp" />
     <ClCompile Include="RadialLayout.cpp" />
     <ClCompile Include="Splash.cpp" />
@@ -155,10 +157,12 @@
     <ClCompile Include="watch.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="CommandLineOptions.h" />
     <ClInclude Include="DirectoryNode.h" />
     <ClInclude Include="DirectoryScanner.h" />
     <ClInclude Include="main.h" />
     <ClInclude Include="OpenGLRadialRenderer.h" />
+    <ClInclude Include="PathUtils.h" />
     <ClInclude Include="OpenfileBox.h" />
     <ClInclude Include="RadialLayout.h" />
     <ClInclude Include="resource.h" />
