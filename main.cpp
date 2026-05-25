@@ -290,7 +290,6 @@ DirectoryNode* RootDirectory();
 void RebuildDirectoryPathIndex();
 bool StartSubtreeScan(DirectoryNode* targetDirectory);
 bool ApplyKnownDirectoryDelete(DirectoryNode* targetDirectory, const std::wstring& status, bool redraw);
-void DebugValidateTreeState(const wchar_t* context);
 } // namespace
 
 std::unique_ptr<DirectoryNode> g_rootDirectory(new DirectoryNode());
@@ -597,7 +596,6 @@ void ClearDirtySubtree(DirectoryNode* directory)
 
     directory->ClearDirtyRecursive();
     RefreshAggregateDirtyState();
-    DebugValidateTreeState(L"clear dirty subtree");
 }
 
 void ClearAllDirtyState()
@@ -605,7 +603,6 @@ void ClearAllDirtyState()
     DirectoryNode* root = RootDirectory();
     if (root) {
         root->ClearDirtyRecursive();
-        DebugValidateTreeState(L"clear all dirty state");
     }
 }
 
@@ -625,116 +622,6 @@ bool TreeHasDirtyState()
     DirectoryNode* root = RootDirectory();
     return root && (root->IsDirectDirty() || root->IsAggregateDirty());
 }
-
-#ifdef _DEBUG
-void DebugReportConsistencyIssue(const wchar_t* context, const wchar_t* message)
-{
-    OutputDebugStringW(L"TreePie consistency check failed");
-    if (context && context[0] != L'\0') {
-        OutputDebugStringW(L" [");
-        OutputDebugStringW(context);
-        OutputDebugStringW(L"]");
-    }
-    OutputDebugStringW(L": ");
-    OutputDebugStringW(message);
-    OutputDebugStringW(L"\n");
-}
-
-bool DebugValidateNodeRecursive(DirectoryNode& node, DirectoryNode* expectedParent, const wchar_t* context,
-                                bool& subtreeDirty, size_t& nodeCount)
-{
-    bool valid = true;
-    ++nodeCount;
-
-    if (node.Parent() != expectedParent) {
-        DebugReportConsistencyIssue(context, L"parent pointer mismatch");
-        valid = false;
-    }
-
-    const std::wstring pathKey = DirectoryIndexKey(node.FullPath());
-    const std::unordered_map<std::wstring, DirectoryNode*>::const_iterator indexedNode =
-        g_directoryPathIndex.find(pathKey);
-    if (indexedNode == g_directoryPathIndex.end() || indexedNode->second != &node) {
-        DebugReportConsistencyIssue(context, L"path index does not point at node");
-        valid = false;
-    }
-
-    bool descendantDirty = false;
-    const size_t childCount = node.ChildCount();
-    for (size_t index = 0; index < childCount; ++index) {
-        DirectoryNode* child = node.ChildAt(index);
-        if (!child) {
-            DebugReportConsistencyIssue(context, L"null child pointer");
-            valid = false;
-            continue;
-        }
-
-        bool childSubtreeDirty = false;
-        valid = DebugValidateNodeRecursive(*child, &node, context, childSubtreeDirty, nodeCount) && valid;
-        descendantDirty = descendantDirty || childSubtreeDirty;
-    }
-
-    if (node.IsAggregateDirty() != descendantDirty) {
-        DebugReportConsistencyIssue(context, L"aggregate dirty state mismatch");
-        valid = false;
-    }
-
-    subtreeDirty = node.IsDirectDirty() || descendantDirty;
-    return valid;
-}
-
-void DebugValidateTreeState(const wchar_t* context)
-{
-    DirectoryNode* root = RootDirectory();
-    if (!root) {
-        return;
-    }
-
-    bool valid = true;
-    bool subtreeDirty = false;
-    size_t nodeCount = 0;
-    valid = DebugValidateNodeRecursive(*root, 0, context, subtreeDirty, nodeCount) && valid;
-
-    if (nodeCount != g_directoryPathIndex.size()) {
-        DebugReportConsistencyIssue(context, L"path index count differs from tree node count");
-        valid = false;
-    }
-
-    for (std::unordered_map<std::wstring, DirectoryNode*>::const_iterator entry = g_directoryPathIndex.begin();
-         entry != g_directoryPathIndex.end(); ++entry) {
-        if (!entry->second) {
-            DebugReportConsistencyIssue(context, L"path index contains null node");
-            valid = false;
-            continue;
-        }
-        if (!IsNodeInSubtree(entry->second, root)) {
-            DebugReportConsistencyIssue(context, L"path index node is outside root");
-            valid = false;
-        }
-        if (entry->first != DirectoryIndexKey(entry->second->FullPath())) {
-            DebugReportConsistencyIssue(context, L"path index key does not match node full path");
-            valid = false;
-        }
-    }
-
-    if (g_currentDirectory && !IsNodeInSubtree(g_currentDirectory, root)) {
-        DebugReportConsistencyIssue(context, L"current directory is outside root");
-        valid = false;
-    }
-    if (g_foundDirectory && !IsNodeInSubtree(g_foundDirectory, root)) {
-        DebugReportConsistencyIssue(context, L"found directory is outside root");
-        valid = false;
-    }
-
-    if (!valid) {
-        OutputDebugStringW(L"TreePie consistency check completed with failures\n");
-    }
-}
-#else
-void DebugValidateTreeState(const wchar_t*)
-{
-}
-#endif
 
 bool QueuePartialRepairCandidate(DirectoryNode* directory)
 {
@@ -1180,7 +1067,6 @@ void HandleWatcherBatch(WatcherEventBatch& batch)
         KillRefreshSchedulerTimer();
         g_watcherStatus = WatcherStatus::Unavailable;
         g_scanStatus = L"Filesystem watch stopped; press F5 to rescan.";
-        DebugValidateTreeState(L"watcher runtime failure");
         drawScene();
         return;
     }
@@ -1252,7 +1138,6 @@ void HandleWatcherBatch(WatcherEventBatch& batch)
             g_scanStatus =
                 uncertain ? L"Filesystem changes uncertain; press F5 to rescan." : L"Filesystem changes detected.";
         }
-        DebugValidateTreeState(L"watcher batch");
         drawScene();
     }
 }
@@ -1411,7 +1296,6 @@ bool ApplyKnownDirectoryDelete(DirectoryNode* targetDirectory,
     parent->SortChildrenBySize();
     RebuildDirectoryPathIndex();
     RefreshAggregateDirtyState();
-    DebugValidateTreeState(L"known directory delete");
     g_scanStatus = status;
     if (redraw) {
         drawScene();
@@ -1480,7 +1364,6 @@ void PublishScanResult(ScanResult& result)
 
         RebuildDirectoryPathIndex();
         RefreshAggregateDirtyState();
-        DebugValidateTreeState(L"subtree publish");
         g_scanStatus = L"Subtree refreshed.";
         NoteSubtreeRefreshPublishedForScheduler();
         return;
@@ -1489,10 +1372,8 @@ void PublishScanResult(ScanResult& result)
     g_rootDirectory = std::move(result.root);
     g_currentDirectory = RootDirectory();
     g_foundDirectory = 0;
-    RebuildDirectoryPathIndex();
     ClearAllDirtyState();
     ResetRefreshSchedulerAfterFullPublish();
-    DebugValidateTreeState(L"full publish");
     gbCreate = true;
 
     if (!result.status.empty()) {
@@ -1501,7 +1382,6 @@ void PublishScanResult(ScanResult& result)
         g_scanStatus.clear();
     }
 
-    StartWatcherForPublishedRoot();
 }
 
 std::wstring CurrentStatusText()
@@ -1723,6 +1603,7 @@ void manage_WM_COMPLETE(HWND hWnd, WPARAM wParam, LPARAM lParam)
     CloseScanThreadHandle();
     gScanning = false;
     g_activeCancelFlag.reset();
+    const bool publishedFullRoot = result->kind == ScanRequestKind::FullRoot;
     PublishScanResult(*result);
 
     RECT rect;
@@ -1731,6 +1612,14 @@ void manage_WM_COMPLETE(HWND hWnd, WPARAM wParam, LPARAM lParam)
     resize(0, 0, rect.right, rect.bottom);
 
     drawScene();
+
+    if (publishedFullRoot) {
+        RebuildDirectoryPathIndex();
+        if (g_watchEnabled) {
+            StartWatcherForPublishedRoot();
+            drawScene();
+        }
+    }
 }
 
 void manage_WM_WATCHER_BATCH(HWND hWnd, WPARAM wParam, LPARAM lParam)
@@ -1981,7 +1870,6 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
                         MarkDirectoryDirectDirty(targetDirectory);
                     }
                     g_scanStatus = L"Marked cached directory stale.";
-                    DebugValidateTreeState(L"debug mark dirty");
                     drawScene();
                 }
                 break;

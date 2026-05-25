@@ -299,3 +299,29 @@ Known follow-up candidates:
 - Add controlled same-parent directory rename repair after delete repair is proven stable.
 - Add a small local stress-test harness for watcher events so cooldown/suppression behavior can be verified without
   manual Explorer interaction.
+
+## Post-Phase 7 Responsiveness Fix
+
+Followed up on a reported hang when scanning a busy build directory before the radial display appeared.
+
+Code changes:
+
+- `main.cpp`
+  - Moved watcher startup out of `PublishScanResult()` and into `manage_WM_COMPLETE()` after the first `drawScene()`, so
+    the first radial render is not blocked by watcher startup/status handling.
+  - Removed the `_DEBUG` tree consistency validation and all call sites because it was not requested explicitly and was
+    too expensive to keep in the interactive path.
+  - Moved full-root path-index rebuilding until after the first `drawScene()`, so expensive index construction no
+    longer blocks the first radial render after scan completion.
+
+Verification:
+
+- Debug compile target passed with the installed VS 2022 `v143` toolset override:
+  `MSBuild.exe TreePie.vcxproj /t:ClCompile /p:Configuration=Debug /p:Platform=x64 /p:PlatformToolset=v143 /m`
+- Release compile target passed with the installed VS 2022 `v143` toolset override:
+  `MSBuild.exe TreePie.vcxproj /t:ClCompile /p:Configuration=Release /p:Platform=x64 /p:PlatformToolset=v143 /m`
+
+Still needs manual verification:
+
+- Scan the reported busy build directory and confirm the radial display appears promptly after scan completion.
+- Confirm `--watch` still starts after the first full-root render.
