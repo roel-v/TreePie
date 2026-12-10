@@ -1,0 +1,18 @@
+{
+  "rig": "source-03-hybrid-rig.json",
+  "rest_pose": "source-03-hybrid-rest-pose.json",
+  "keyframes": "source-03-hybrid-scanning-keyframes.json",
+  "duration_seconds": 2.4,
+  "fps": 18,
+  "frames_dir": "../rendered_previews/source-03-hybrid-rigged-dig-loop-frames",
+  "gif_output": "../rendered_previews/source-03-hybrid-rigged-dig-loop.gif",
+  "timeline": [
+    {"time": 0.00, "keyframe": "ready", "ease_to_next": "ease_in_out"},
+    {"time": 0.35, "keyframe": "raise_pickaxe", "ease_to_next": "ease_in"},
+    {"time": 0.55, "keyframe": "anticipation", "ease_to_next": "fast_in"},
+    {"time": 0.75, "keyframe": "impact", "ease_to_next": "ease_out"},
+    {"time": 1.00, "keyframe": "recoil", "ease_to_next": "ease_in_out"},
+    {"time": 1.35, "keyframe": "recovery", "ease_to_next": "ease_in_out"},
+    {"time": 2.40, "keyframe": "ready"}
+  ]
+}

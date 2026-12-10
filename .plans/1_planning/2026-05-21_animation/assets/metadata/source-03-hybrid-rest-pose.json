@@ -1,0 +1,38 @@
+{
+  "rig": "source-03-hybrid-rig.json",
+  "output": "../rendered_previews/source-03-hybrid-rest-pose.png",
+  "marker_output": "../rendered_previews/source-03-hybrid-rest-pose-markers.png",
+  "root_transform": {
+    "position": [550, 560],
+    "rotation": 0,
+    "scale": 1.0
+  },
+  "part_transforms": {
+    "body_torso": {"rotation": 0, "offset": [0, 0], "scale": 1.0},
+    "head": {"rotation": -3, "offset": [5, -4], "scale": 1.0},
+    "helmet": {"rotation": 1, "offset": [0, -6], "scale": 0.98},
+    "headlamp_strap": {"rotation": 0, "offset": [6, 4], "scale": 0.78},
+    "headlamp_lens": {"rotation": 0, "offset": [-20, 0], "scale": 0.62},
+    "tail": {"rotation": 8, "offset": [-6, 4], "scale": 1.0},
+    "back_arm": {"rotation": -18, "offset": [10, 12], "scale": 0.92},
+    "front_arm": {"rotation": 20, "offset": [-18, 10], "scale": 0.94},
+    "back_paw": {"rotation": -10, "offset": [8, -4], "scale": 0.78},
+    "front_paw": {"rotation": -54, "offset": [8, -2], "scale": 0.82},
+    "left_thigh": {"rotation": 16, "offset": [16, -2], "scale": 0.55},
+    "right_thigh": {"rotation": -16, "offset": [-14, -2], "scale": 0.55},
+    "left_lower_leg": {"rotation": -18, "offset": [6, -4], "scale": 1.0},
+    "right_lower_leg": {"rotation": 18, "offset": [-6, -4], "scale": 1.0},
+    "left_foot": {"rotation": -3, "offset": [-20, -12], "scale": 1.08},
+    "right_foot": {"rotation": 3, "offset": [18, -12], "scale": 1.08},
+    "pickaxe_handle": {"rotation": -46, "offset": [0, 0], "scale": 0.62},
+    "pickaxe_head": {"rotation": 0, "offset": [-2, -1], "scale": 1.0}
+  },
+  "scene_transforms": {
+    "drive_sign_post": {"position": [1035, 650], "rotation": 0, "scale": 1.0},
+    "drive_sign_face": {"position": [1035, 430], "rotation": 0, "scale": 1.0},
+    "folder_icon": {"position": [930, 745], "rotation": -8, "scale": 0.86},
+    "dirt_puff_medium": {"position": [830, 800], "rotation": 0, "scale": 0.9},
+    "rock_chip_01": {"position": [775, 760], "rotation": -18, "scale": 0.65},
+    "rock_chip_03": {"position": [875, 815], "rotation": 12, "scale": 0.58}
+  }
+}

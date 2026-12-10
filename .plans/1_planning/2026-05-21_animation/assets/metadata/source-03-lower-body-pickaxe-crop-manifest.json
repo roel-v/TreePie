@@ -1,0 +1,16 @@
+{
+  "source": "../puppet_parts/cutouts/badger-explorer-puppet-parts-alpha-03-lower-body-pickaxe.png",
+  "output_dir": "../puppet_parts/cutouts/source-03-lower-body-pickaxe",
+  "padding": 8,
+  "parts": [
+    {"name": "left_thigh", "box": [150, 45, 455, 445]},
+    {"name": "right_thigh", "box": [520, 45, 805, 445]},
+    {"name": "left_lower_leg", "box": [810, 100, 1015, 450]},
+    {"name": "right_lower_leg", "box": [1110, 100, 1325, 450]},
+    {"name": "left_foot", "box": [205, 510, 460, 730]},
+    {"name": "right_foot", "box": [575, 510, 830, 730]},
+    {"name": "pickaxe_handle_horizontal", "box": [130, 745, 840, 885]},
+    {"name": "pickaxe_handle_diagonal", "box": [865, 575, 1415, 980]},
+    {"name": "pickaxe_grip_band", "box": [620, 870, 805, 990]}
+  ]
+}

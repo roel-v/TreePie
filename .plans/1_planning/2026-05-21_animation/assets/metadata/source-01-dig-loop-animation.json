@@ -1,0 +1,118 @@
+{
+  "base_layout": "source-01-ready-layout.json",
+  "duration_seconds": 2.4,
+  "fps": 12,
+  "frames_dir": "../rendered_previews/source-01-dig-loop-frames",
+  "gif_output": "../rendered_previews/source-01-dig-loop.gif",
+  "tracks": [
+    {
+      "part": "body_torso",
+      "property": "offset_y",
+      "keys": [[0.0, 0], [0.25, -10], [0.55, 12], [0.85, 4], [1.2, 0], [2.4, 0]]
+    },
+    {
+      "part": "head",
+      "property": "offset_y",
+      "keys": [[0.0, 0], [0.25, -12], [0.55, 8], [0.85, 2], [1.2, 0], [2.4, 0]]
+    },
+    {
+      "part": "head",
+      "property": "rotation_delta",
+      "keys": [[0.0, 0], [0.25, -3], [0.55, 6], [0.85, 2], [1.2, 0], [2.4, 0]]
+    },
+    {
+      "part": "helmet",
+      "property": "offset_y",
+      "keys": [[0.0, 0], [0.25, -12], [0.55, 8], [0.85, 2], [1.2, 0], [2.4, 0]]
+    },
+    {
+      "part": "helmet",
+      "property": "rotation_delta",
+      "keys": [[0.0, 0], [0.25, -3], [0.55, 6], [0.85, 2], [1.2, 0], [2.4, 0]]
+    },
+    {
+      "part": "headlamp_strap",
+      "property": "offset_y",
+      "keys": [[0.0, 0], [0.25, -12], [0.55, 8], [0.85, 2], [1.2, 0], [2.4, 0]]
+    },
+    {
+      "part": "headlamp_strap",
+      "property": "rotation_delta",
+      "keys": [[0.0, 0], [0.25, -3], [0.55, 6], [0.85, 2], [1.2, 0], [2.4, 0]]
+    },
+    {
+      "part": "pickaxe_handle",
+      "property": "rotation",
+      "keys": [[0.0, -64], [0.28, -132], [0.55, -24], [0.75, -45], [1.25, -64], [2.4, -64]]
+    },
+    {
+      "part": "pickaxe_head",
+      "property": "rotation",
+      "keys": [[0.0, -64], [0.28, -132], [0.55, -24], [0.75, -45], [1.25, -64], [2.4, -64]]
+    },
+    {
+      "part": "pickaxe_handle",
+      "property": "offset_y",
+      "keys": [[0.0, 0], [0.28, -95], [0.55, 75], [0.75, 45], [1.25, 0], [2.4, 0]]
+    },
+    {
+      "part": "pickaxe_head",
+      "property": "offset_y",
+      "keys": [[0.0, 0], [0.28, -115], [0.55, 105], [0.75, 60], [1.25, 0], [2.4, 0]]
+    },
+    {
+      "part": "back_arm",
+      "property": "rotation_delta",
+      "keys": [[0.0, 0], [0.28, -45], [0.55, 30], [0.75, 12], [1.25, 0], [2.4, 0]]
+    },
+    {
+      "part": "front_arm",
+      "property": "rotation_delta",
+      "keys": [[0.0, 0], [0.28, -35], [0.55, 38], [0.75, 18], [1.25, 0], [2.4, 0]]
+    },
+    {
+      "part": "back_paw",
+      "property": "offset_y",
+      "keys": [[0.0, 0], [0.28, -65], [0.55, 60], [0.75, 30], [1.25, 0], [2.4, 0]]
+    },
+    {
+      "part": "front_paw",
+      "property": "offset_y",
+      "keys": [[0.0, 0], [0.28, -55], [0.55, 55], [0.75, 25], [1.25, 0], [2.4, 0]]
+    },
+    {
+      "part": "tail",
+      "property": "rotation_delta",
+      "keys": [[0.0, 0], [0.28, -8], [0.55, 10], [0.85, 4], [1.25, 0], [2.4, 0]]
+    },
+    {
+      "part": "dirt_burst",
+      "image": "dirt_burst.png",
+      "z_index": 70,
+      "base": {
+        "position": [470, 670],
+        "pivot": [100, 120],
+        "rotation": 0,
+        "scale": 0.2,
+        "opacity": 0.0
+      },
+      "property": "scale",
+      "keys": [[0.0, 0.2], [0.45, 0.2], [0.58, 0.72], [0.8, 0.95], [1.05, 0.5], [1.25, 0.2], [2.4, 0.2]]
+    },
+    {
+      "part": "dirt_burst",
+      "property": "opacity",
+      "keys": [[0.0, 0.0], [0.45, 0.0], [0.58, 1.0], [0.85, 0.75], [1.05, 0.25], [1.25, 0.0], [2.4, 0.0]]
+    },
+    {
+      "part": "chart_segment_purple",
+      "property": "offset_y",
+      "keys": [[0.0, 45], [0.55, 45], [0.9, 0], [1.2, 0], [2.4, 0]]
+    },
+    {
+      "part": "chart_segment_purple",
+      "property": "opacity",
+      "keys": [[0.0, 0.0], [0.55, 0.0], [0.9, 1.0], [2.4, 1.0]]
+    }
+  ]
+}

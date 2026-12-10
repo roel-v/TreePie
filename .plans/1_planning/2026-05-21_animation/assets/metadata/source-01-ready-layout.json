@@ -1,0 +1,182 @@
+{
+  "canvas": {
+    "width": 1536,
+    "height": 1024,
+    "background": "#f7f5ee"
+  },
+  "parts_root": "../puppet_parts/cutouts/source-01",
+  "output": "../rendered_previews/source-01-ready-preview-02.png",
+  "parts": [
+    {
+      "name": "tail",
+      "image": "tail.png",
+      "z_index": 5,
+      "position": [390, 610],
+      "pivot": [18, 55],
+      "rotation": 8,
+      "scale": 1.0
+    },
+    {
+      "name": "body_torso",
+      "image": "body_torso.png",
+      "z_index": 10,
+      "position": [550, 580],
+      "pivot": [198, 350],
+      "rotation": 0,
+      "scale": 1.0
+    },
+    {
+      "name": "back_arm",
+      "image": "arm_01.png",
+      "z_index": 15,
+      "position": [420, 365],
+      "pivot": [54, 20],
+      "rotation": -16,
+      "scale": 0.92
+    },
+    {
+      "name": "front_arm",
+      "image": "arm_04.png",
+      "z_index": 30,
+      "position": [595, 365],
+      "pivot": [58, 24],
+      "rotation": 18,
+      "scale": 0.94
+    },
+    {
+      "name": "head",
+      "image": "head.png",
+      "z_index": 35,
+      "position": [560, 260],
+      "pivot": [170, 165],
+      "rotation": -2,
+      "scale": 1.0
+    },
+    {
+      "name": "helmet",
+      "image": "helmet.png",
+      "z_index": 40,
+      "position": [560, 95],
+      "pivot": [160, 94],
+      "rotation": -2,
+      "scale": 0.98
+    },
+    {
+      "name": "headlamp_strap",
+      "image": "headlamp_strap.png",
+      "z_index": 45,
+      "position": [605, 122],
+      "pivot": [170, 65],
+      "rotation": -2,
+      "scale": 0.70
+    },
+    {
+      "name": "pickaxe_handle",
+      "image": "pickaxe_handle.png",
+      "z_index": 55,
+      "position": [455, 500],
+      "pivot": [102, 32],
+      "rotation": -64,
+      "scale": 1.25
+    },
+    {
+      "name": "pickaxe_head",
+      "image": "pickaxe_head.png",
+      "z_index": 56,
+      "position": [395, 370],
+      "pivot": [150, 45],
+      "rotation": -64,
+      "scale": 0.95
+    },
+    {
+      "name": "back_paw",
+      "image": "paw_01.png",
+      "z_index": 60,
+      "position": [395, 455],
+      "pivot": [52, 52],
+      "rotation": -35,
+      "scale": 0.85
+    },
+    {
+      "name": "front_paw",
+      "image": "paw_04.png",
+      "z_index": 61,
+      "position": [500, 555],
+      "pivot": [46, 52],
+      "rotation": -45,
+      "scale": 0.86
+    },
+    {
+      "name": "drive_sign_post",
+      "image": "drive_sign_post.png",
+      "z_index": 8,
+      "position": [1035, 610],
+      "pivot": [34, 220],
+      "rotation": 0,
+      "scale": 1.0
+    },
+    {
+      "name": "drive_sign_face",
+      "image": "drive_sign_face.png",
+      "z_index": 20,
+      "position": [1035, 385],
+      "pivot": [144, 96],
+      "rotation": 0,
+      "scale": 1.0
+    },
+    {
+      "name": "chart_segment_blue",
+      "image": "chart_segment_blue.png",
+      "z_index": 21,
+      "position": [975, 690],
+      "pivot": [50, 85],
+      "rotation": -95,
+      "scale": 0.85
+    },
+    {
+      "name": "chart_segment_teal",
+      "image": "chart_segment_teal.png",
+      "z_index": 21,
+      "position": [930, 735],
+      "pivot": [65, 80],
+      "rotation": -135,
+      "scale": 0.85
+    },
+    {
+      "name": "chart_segment_green",
+      "image": "chart_segment_green.png",
+      "z_index": 21,
+      "position": [945, 815],
+      "pivot": [65, 80],
+      "rotation": -190,
+      "scale": 0.85
+    },
+    {
+      "name": "chart_segment_yellow",
+      "image": "chart_segment_yellow.png",
+      "z_index": 21,
+      "position": [1025, 835],
+      "pivot": [65, 80],
+      "rotation": -235,
+      "scale": 0.85
+    },
+    {
+      "name": "chart_segment_orange",
+      "image": "chart_segment_orange.png",
+      "z_index": 21,
+      "position": [1095, 795],
+      "pivot": [65, 80],
+      "rotation": -285,
+      "scale": 0.85
+    },
+    {
+      "name": "chart_segment_purple",
+      "image": "chart_segment_purple.png",
+      "z_index": 21,
+      "position": [1095, 705],
+      "pivot": [22, 75],
+      "rotation": -330,
+      "scale": 0.85
+    }
+  ]
+}

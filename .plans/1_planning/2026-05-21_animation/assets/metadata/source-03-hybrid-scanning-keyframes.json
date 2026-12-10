@@ -1,0 +1,140 @@
+{
+  "rig": "source-03-hybrid-rig.json",
+  "rest_pose": "source-03-hybrid-rest-pose.json",
+  "frames_dir": "../rendered_previews/source-03-hybrid-keyframes",
+  "strip_output": "../rendered_previews/source-03-hybrid-keyframe-strip.png",
+  "strip": {
+    "crop_box": [220, 40, 920, 1015],
+    "cell_width": 360,
+    "cell_height": 500,
+    "label_height": 34,
+    "background": "#f7f5ee"
+  },
+  "keyframes": [
+    {
+      "name": "ready",
+      "label": "1. Ready",
+      "root_delta": {"offset": [0, 0], "rotation_delta": 0, "scale": 1.0},
+      "part_deltas": {
+        "tail": {"rotation_delta": 0}
+      },
+      "scene_deltas": {
+        "dirt_puff_medium": {"opacity": 0.0},
+        "rock_chip_01": {"opacity": 0.0},
+        "rock_chip_03": {"opacity": 0.0}
+      }
+    },
+    {
+      "name": "raise_pickaxe",
+      "label": "2. Raise",
+      "root_delta": {"offset": [0, -8], "rotation_delta": -1, "scale": 1.0},
+      "part_deltas": {
+        "head": {"rotation_delta": -4, "offset": [0, -4]},
+        "helmet": {"rotation_delta": -1, "offset": [0, -2]},
+        "back_arm": {"rotation_delta": -16, "offset": [0, -4]},
+        "front_arm": {"rotation_delta": -24, "offset": [-6, -8]},
+        "back_paw": {"rotation_delta": -10, "offset": [0, -6]},
+        "front_paw": {"rotation_delta": -26, "offset": [0, -8]},
+        "pickaxe_handle": {"rotation_delta": -54, "offset": [-8, -10]},
+        "pickaxe_head": {"rotation_delta": 0},
+        "left_thigh": {"rotation_delta": -4},
+        "right_thigh": {"rotation_delta": 4},
+        "tail": {"rotation_delta": -6}
+      },
+      "scene_deltas": {
+        "dirt_puff_medium": {"opacity": 0.0},
+        "rock_chip_01": {"opacity": 0.0},
+        "rock_chip_03": {"opacity": 0.0}
+      }
+    },
+    {
+      "name": "anticipation",
+      "label": "3. Anticipation",
+      "root_delta": {"offset": [0, 10], "rotation_delta": 1, "scale": 0.99},
+      "part_deltas": {
+        "head": {"rotation_delta": 5, "offset": [0, 4]},
+        "helmet": {"rotation_delta": 2, "offset": [0, 2]},
+        "back_arm": {"rotation_delta": 10, "offset": [2, 2]},
+        "front_arm": {"rotation_delta": 14, "offset": [2, 4]},
+        "back_paw": {"rotation_delta": 4, "offset": [0, 2]},
+        "front_paw": {"rotation_delta": 16, "offset": [0, 3]},
+        "pickaxe_handle": {"rotation_delta": -18, "offset": [0, 2]},
+        "left_thigh": {"rotation_delta": 5, "offset": [0, 2]},
+        "right_thigh": {"rotation_delta": -5, "offset": [0, 2]},
+        "left_lower_leg": {"rotation_delta": -4},
+        "right_lower_leg": {"rotation_delta": 4},
+        "tail": {"rotation_delta": 5}
+      },
+      "scene_deltas": {
+        "dirt_puff_medium": {"opacity": 0.0},
+        "rock_chip_01": {"opacity": 0.0},
+        "rock_chip_03": {"opacity": 0.0}
+      }
+    },
+    {
+      "name": "impact",
+      "label": "4. Impact",
+      "root_delta": {"offset": [0, 16], "rotation_delta": 2, "scale": 0.985},
+      "part_deltas": {
+        "head": {"rotation_delta": 8, "offset": [0, 7]},
+        "helmet": {"rotation_delta": 3, "offset": [0, 3]},
+        "back_arm": {"rotation_delta": 26, "offset": [3, 4]},
+        "front_arm": {"rotation_delta": 36, "offset": [3, 8]},
+        "back_paw": {"rotation_delta": 12, "offset": [0, 6]},
+        "front_paw": {"rotation_delta": 34, "offset": [0, 7]},
+        "pickaxe_handle": {"rotation_delta": 76, "offset": [12, 8]},
+        "left_thigh": {"rotation_delta": 9, "offset": [0, 4]},
+        "right_thigh": {"rotation_delta": -9, "offset": [0, 4]},
+        "left_lower_leg": {"rotation_delta": -8, "offset": [0, 3]},
+        "right_lower_leg": {"rotation_delta": 8, "offset": [0, 3]},
+        "tail": {"rotation_delta": 10}
+      },
+      "scene_deltas": {
+        "dirt_puff_medium": {"offset": [-360, -80], "scale": 1.05, "opacity": 1.0},
+        "rock_chip_01": {"offset": [-330, -110], "scale": 1.0, "opacity": 1.0},
+        "rock_chip_03": {"offset": [-260, -70], "scale": 1.0, "opacity": 1.0}
+      }
+    },
+    {
+      "name": "recoil",
+      "label": "5. Recoil",
+      "root_delta": {"offset": [0, -3], "rotation_delta": -1, "scale": 1.0},
+      "part_deltas": {
+        "head": {"rotation_delta": -6, "offset": [0, -3]},
+        "helmet": {"rotation_delta": -2, "offset": [0, -1]},
+        "back_arm": {"rotation_delta": -8, "offset": [0, -2]},
+        "front_arm": {"rotation_delta": -12, "offset": [-2, -4]},
+        "back_paw": {"rotation_delta": -5, "offset": [0, -2]},
+        "front_paw": {"rotation_delta": -12, "offset": [0, -3]},
+        "pickaxe_handle": {"rotation_delta": 28, "offset": [8, 2]},
+        "left_thigh": {"rotation_delta": -3},
+        "right_thigh": {"rotation_delta": 3},
+        "tail": {"rotation_delta": -5}
+      },
+      "scene_deltas": {
+        "dirt_puff_medium": {"offset": [-350, -95], "scale": 0.9, "opacity": 0.65},
+        "rock_chip_01": {"offset": [-315, -135], "scale": 0.9, "opacity": 0.7},
+        "rock_chip_03": {"offset": [-235, -95], "scale": 0.9, "opacity": 0.7}
+      }
+    },
+    {
+      "name": "recovery",
+      "label": "6. Recovery",
+      "root_delta": {"offset": [0, 2], "rotation_delta": 0, "scale": 1.0},
+      "part_deltas": {
+        "head": {"rotation_delta": 2, "offset": [0, 1]},
+        "helmet": {"rotation_delta": 1},
+        "back_arm": {"rotation_delta": 4},
+        "front_arm": {"rotation_delta": 6},
+        "front_paw": {"rotation_delta": 6},
+        "pickaxe_handle": {"rotation_delta": 14, "offset": [3, 1]},
+        "tail": {"rotation_delta": 2}
+      },
+      "scene_deltas": {
+        "dirt_puff_medium": {"offset": [-340, -105], "scale": 0.55, "opacity": 0.25},
+        "rock_chip_01": {"offset": [-300, -150], "scale": 0.75, "opacity": 0.35},
+        "rock_chip_03": {"offset": [-220, -110], "scale": 0.75, "opacity": 0.35}
+      }
+    }
+  ]
+}
