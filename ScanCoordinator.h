@@ -1,6 +1,7 @@
 #pragma once
 
 #include "DirectoryModel.h"
+#include "DirectoryScanner.h"
 
 #include <windows.h>
 
@@ -23,6 +24,7 @@ struct ScanRequest {
     std::wstring displayName;
     INT64 oldTargetSize;
     std::shared_ptr<std::atomic_bool> cancelFlag;
+    std::shared_ptr<ScanProgress> progress;
 };
 
 struct ScanResult {
@@ -48,6 +50,7 @@ public:
     ScanCoordinator& operator=(const ScanCoordinator&) = delete;
 
     bool IsScanning() const;
+    const ScanProgress* Progress() const { return progress_.get(); }
     bool IsCurrentResult(const ScanResult& result) const;
     bool Start(std::unique_ptr<ScanRequest> request, LPTHREAD_START_ROUTINE worker);
     void Supersede();
@@ -60,4 +63,5 @@ private:
     bool scanning_;
     unsigned long activeGeneration_;
     std::shared_ptr<std::atomic_bool> activeCancelFlag_;
+    std::shared_ptr<ScanProgress> progress_;
 };

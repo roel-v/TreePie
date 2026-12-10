@@ -53,6 +53,7 @@ WCHAR szAppName[] = L"TreePie";
 #define HEIGHT 400
 #define WM_COMPLETE (WM_USER + 0)
 #define TIMER_WATCHER_BATCH 2
+#define TIMER_STARTUP_PROGRESS 3
 #define TIMER_REFRESH_SCHEDULER 1
 
 LRESULT CALLBACK MainWndProc(HWND, UINT, WPARAM, LPARAM);
@@ -408,11 +409,18 @@ bool StartScanRequest(std::unique_ptr<ScanRequest> request, const std::wstring& 
 
     request->notifyWindow = g_app.window.hWnd;
     const bool fullScan = request->kind == ScanRequestKind::FullRoot;
+    const bool showProgress = fullScan && !g_app.created;
+    if (showProgress) {
+        request->progress = std::make_shared<ScanProgress>();
+    }
     if (!g_app.scanCoordinator.Start(std::move(request), createObjects)) {
         g_app.scanStatus = L"Could not start refresh.";
         return false;
     }
 
+    if (showProgress) {
+        SetTimer(g_app.window.hWnd, TIMER_STARTUP_PROGRESS, 500, nullptr);
+    }
     if (IsWatchEnabled()) {
         g_app.refreshScheduler.NoteScanStarted(fullScan, g_app.window.hWnd);
     }
@@ -733,6 +741,7 @@ void manage_WM_COMPLETE(HWND hWnd, WPARAM wParam, LPARAM lParam)
         return;
     }
 
+    KillTimer(hWnd, TIMER_STARTUP_PROGRESS);
     g_app.scanCoordinator.CompleteCurrent();
     const bool publishedFullRoot = result->kind == ScanRequestKind::FullRoot;
     PublishScanResult(*result);
@@ -850,6 +859,12 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
         manage_WM_COMPLETE(hWnd, wParam, lParam);
         break;
     case WM_TIMER:
+        if (wParam == TIMER_STARTUP_PROGRESS) {
+            if (!g_app.created && g_app.scanCoordinator.Progress() && !IsIconic(hWnd)) {
+                InvalidateRect(hWnd, nullptr, FALSE);
+            }
+            break;
+        }
         if (wParam == TIMER_WATCHER_BATCH) {
             if (auto batch = TakeWatcherBatch()) {
                 HandleWatcherBatch(*batch);
@@ -1061,8 +1076,11 @@ DWORD WINAPI createObjects(LPVOID lpParam)
             request->kind == ScanRequestKind::Subtree ? request->displayName : request->rootPath;
         std::wstring scanPath = ScannerPathFromRoot(scanRoot);
         DirectoryScanner scanner;
-        scanner.Scan(*result->root, scanPath, displayName, request->cancelFlag.get());
+        scanner.Scan(*result->root, scanPath, displayName, request->cancelFlag.get(), request->progress.get());
         if (request->kind == ScanRequestKind::FullRoot && !request->cancelFlag->load()) {
+            if (request->progress) {
+                request->progress->indexing.store(true, std::memory_order_relaxed);
+            }
             result->pathIndex = DirectoryModel::BuildPathIndex(*result->root);
         }
         if (request->cancelFlag && request->cancelFlag->load()) {

@@ -34,12 +34,14 @@ bool ScanCoordinator::Start(std::unique_ptr<ScanRequest> request, LPTHREAD_START
     request->cancelFlag = std::make_shared<std::atomic_bool>(false);
     activeCancelFlag_ = request->cancelFlag;
     scanning_ = true;
+    progress_ = request->progress;
 
     DWORD threadId = 0;
     HANDLE thread = CreateThread(NULL, 0, worker, request.get(), 0, &threadId);
     if (!thread) {
         request->cancelFlag->store(true);
         activeCancelFlag_.reset();
+        progress_.reset();
         scanning_ = false;
         return false;
     }
@@ -57,6 +59,7 @@ void ScanCoordinator::Supersede()
     CloseThreadHandle();
     scanning_ = false;
     activeCancelFlag_.reset();
+    progress_.reset();
 }
 
 void ScanCoordinator::CompleteCurrent()
@@ -64,6 +67,7 @@ void ScanCoordinator::CompleteCurrent()
     CloseThreadHandle();
     scanning_ = false;
     activeCancelFlag_.reset();
+    progress_.reset();
 }
 
 void ScanCoordinator::CloseThreadHandle()
