@@ -1,6 +1,6 @@
 #pragma once
 
-#include "DirectoryNode.h"
+#include "DirectoryModel.h"
 
 #include <windows.h>
 
@@ -14,6 +14,7 @@ enum class ScanRequestKind {
 };
 
 struct ScanRequest {
+    HWND notifyWindow;
     ScanRequestKind kind;
     unsigned long generation;
     std::wstring rootPath;
@@ -28,6 +29,7 @@ struct ScanResult {
     ScanRequestKind kind;
     unsigned long generation;
     std::unique_ptr<DirectoryNode> root;
+    DirectoryModel::PathIndex pathIndex;
     std::wstring rootPath;
     std::wstring targetPath;
     std::wstring targetParentPath;

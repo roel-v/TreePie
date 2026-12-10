@@ -12,8 +12,7 @@ enum class WatcherStatus {
     WatchingActiveRoot,
     Unavailable,
     Dirty,
-    Cooldown,
-    Suppressed
+    Cooldown
 };
 
 class WatchCoordinator {
@@ -27,7 +26,7 @@ public:
     std::wstring StatusText() const;
 
     void Stop();
-    bool Start(HWND notifyWindow, UINT notifyMessage, const std::wstring& rootPath);
+    bool Start(HWND notifyWindow, UINT_PTR timerId, const std::wstring& rootPath);
     bool IsCurrentBatch(const WatcherEventBatch& batch) const;
     void MarkRuntimeFailure();
 

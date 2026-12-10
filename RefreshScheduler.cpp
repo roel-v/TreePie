@@ -8,15 +8,12 @@ const UINT_PTR kRefreshSchedulerTimerId = 1;
 const ULONGLONG kSchedulerWindowMilliseconds = 10000;
 const size_t kSchedulerStormEventThreshold = 20;
 const ULONGLONG kSchedulerPendingQuietMilliseconds = 2000;
-const ULONGLONG kSchedulerFirstCooldownMilliseconds = 30000;
-const ULONGLONG kSchedulerSecondCooldownMilliseconds = 120000;
+const ULONGLONG kSchedulerCooldownMilliseconds = 30000;
 const size_t kMaxPartialRepairsPerCycle = 1;
 } // namespace
 
 RefreshScheduler::RefreshScheduler()
     : state_(RefreshSchedulerState::Idle)
-    , dirtyGeneration_(0)
-    , cooldownLevel_(0)
     , quietUntilTick_(0)
     , uncertainDirty_(false)
     , repairOverflow_(false)
@@ -43,8 +40,6 @@ std::wstring RefreshScheduler::StatusText() const
             return L"refresh: cooldown " + FormatSeconds(quietUntilTick_ - now);
         }
         return L"refresh: cooldown";
-    case RefreshSchedulerState::Suppressed:
-        return L"refresh: suppressed; press F5";
     }
 
     return std::wstring();
@@ -122,15 +117,9 @@ bool RefreshScheduler::QueuePartialRepairCandidateForWatcherEvent(
     return true;
 }
 
-bool RefreshScheduler::AccountWatcherBatch(const WatcherEventBatch& batch, bool isScanning, HWND timerWindow)
+bool RefreshScheduler::AccountWatcherBatch(const WatcherEventBatch& batch, HWND timerWindow)
 {
     const ULONGLONG now = Now();
-    ++dirtyGeneration_;
-
-    if (state_ == RefreshSchedulerState::Suppressed) {
-        return false;
-    }
-
     const size_t rollingEventCount = AddEventPressure(WatcherBatchPressure(batch), now);
     if (rollingEventCount > kSchedulerStormEventThreshold) {
         EnterCooldown(timerWindow, now);
@@ -138,11 +127,13 @@ bool RefreshScheduler::AccountWatcherBatch(const WatcherEventBatch& batch, bool 
     }
 
     if (state_ == RefreshSchedulerState::Cooldown) {
-        ExtendCooldown(timerWindow, now);
+        // Light background activity can continue after a build finishes.
         return false;
     }
 
-    EnterPending(timerWindow, now, isScanning);
+    state_ = RefreshSchedulerState::Pending;
+    quietUntilTick_ = now + kSchedulerPendingQuietMilliseconds;
+    ScheduleTimer(timerWindow, now);
     return true;
 }
 
@@ -158,7 +149,6 @@ bool RefreshScheduler::AllowsKnownDeleteRepair(bool isScanning) const
     case RefreshSchedulerState::Cooldown:
         return true;
     case RefreshSchedulerState::Refreshing:
-    case RefreshSchedulerState::Suppressed:
         return false;
     }
 
@@ -167,7 +157,7 @@ bool RefreshScheduler::AllowsKnownDeleteRepair(bool isScanning) const
 
 void RefreshScheduler::NoteCheapRepairCompleted(HWND timerWindow)
 {
-    if (state_ == RefreshSchedulerState::Pending) {
+    if (state_ == RefreshSchedulerState::Pending && pendingRepairPaths_.empty() && !uncertainDirty_ && !repairOverflow_) {
         state_ = RefreshSchedulerState::Idle;
         quietUntilTick_ = 0;
         pendingRepairPaths_.clear();
@@ -175,31 +165,26 @@ void RefreshScheduler::NoteCheapRepairCompleted(HWND timerWindow)
     }
 }
 
-void RefreshScheduler::NoteSubtreeRefreshPublished(HWND timerWindow)
+void RefreshScheduler::NoteScanPublished(DirectoryModel& model)
 {
-    if (state_ != RefreshSchedulerState::Refreshing) {
-        return;
+    // The replacement tree was scanned independently. Reapply dirtiness reported
+    // while the worker was running, and keep the timer for those changes.
+    if (state_ == RefreshSchedulerState::Refreshing) {
+        state_ = RefreshSchedulerState::Idle;
+    } else if (uncertainDirty_ || repairOverflow_) {
+        model.MarkRootDirectoryDirty();
+    } else {
+        for (const auto& path : pendingRepairPaths_) {
+            model.MarkNearestDirectoryDirtyFromPath(path);
+        }
     }
-
-    const ULONGLONG now = Now();
-    if (!pendingRepairPaths_.empty() && !uncertainDirty_ && !repairOverflow_) {
-        state_ = RefreshSchedulerState::Pending;
-        quietUntilTick_ = now + kSchedulerPendingQuietMilliseconds;
-        ScheduleTimer(timerWindow, now);
-        return;
-    }
-
-    state_ = RefreshSchedulerState::Idle;
-    quietUntilTick_ = 0;
-    KillTimer(timerWindow);
 }
 
-void RefreshScheduler::NoteScanStarted(bool watchEnabled, HWND timerWindow)
+void RefreshScheduler::NoteScanStarted(bool fullScan, HWND timerWindow)
 {
-    if (!watchEnabled || state_ == RefreshSchedulerState::Suppressed) {
-        return;
+    if (fullScan) {
+        Reset(timerWindow);
     }
-
     state_ = RefreshSchedulerState::Refreshing;
     quietUntilTick_ = 0;
     KillTimer(timerWindow);
@@ -207,18 +192,14 @@ void RefreshScheduler::NoteScanStarted(bool watchEnabled, HWND timerWindow)
 
 void RefreshScheduler::NotePartialRefreshFailed(HWND timerWindow)
 {
-    state_ = RefreshSchedulerState::Idle;
-    quietUntilTick_ = 0;
-    KillTimer(timerWindow);
+    EnterCooldown(timerWindow, Now());
 }
 
-void RefreshScheduler::ResetAfterFullPublish(HWND timerWindow)
+void RefreshScheduler::Reset(HWND timerWindow)
 {
     state_ = RefreshSchedulerState::Idle;
     eventTicks_.clear();
     pendingRepairPaths_.clear();
-    dirtyGeneration_ = 0;
-    cooldownLevel_ = 0;
     quietUntilTick_ = 0;
     uncertainDirty_ = false;
     repairOverflow_ = false;
@@ -239,37 +220,30 @@ RefreshSchedulerTimerResult RefreshScheduler::HandleTimer(
         return RefreshSchedulerTimerResult::None;
     }
 
-    if (state_ == RefreshSchedulerState::Pending || state_ == RefreshSchedulerState::Refreshing) {
-        if (state_ == RefreshSchedulerState::Refreshing && isScanning) {
-            quietUntilTick_ = now + kSchedulerPendingQuietMilliseconds;
-            ScheduleTimer(timerWindow, now);
-            return RefreshSchedulerTimerResult::None;
-        }
-
-        if (state_ == RefreshSchedulerState::Pending &&
-            TryStartPendingPartialRefresh(isScanning, rootDirectory, findIndexedDirectory, startSubtreeScan,
-                                          scanStatus)) {
-            return RefreshSchedulerTimerResult::Redraw;
-        }
-
-        state_ = RefreshSchedulerState::Idle;
-        quietUntilTick_ = 0;
-        if (scanStatus.empty()) {
-            scanStatus = L"Filesystem changes detected.";
-        }
-        KillTimer(timerWindow);
-        return RefreshSchedulerTimerResult::RedrawDirty;
+    if (state_ != RefreshSchedulerState::Pending && state_ != RefreshSchedulerState::Cooldown) {
+        return RefreshSchedulerTimerResult::None;
+    }
+    if (isScanning) {
+        quietUntilTick_ = now + kSchedulerPendingQuietMilliseconds;
+        ScheduleTimer(timerWindow, now);
+        return RefreshSchedulerTimerResult::None;
     }
 
-    if (state_ == RefreshSchedulerState::Cooldown) {
-        state_ = RefreshSchedulerState::Idle;
-        quietUntilTick_ = 0;
-        scanStatus = L"Refresh cooldown ended; press F5 to rescan.";
-        KillTimer(timerWindow);
-        return RefreshSchedulerTimerResult::RedrawDirty;
+    // Unknown paths, overflow and storms require a fresh snapshot of the root.
+    DirectoryNode* target = rootDirectory;
+    if (!uncertainDirty_ && !repairOverflow_ && pendingRepairPaths_.size() == 1) {
+        if (DirectoryNode* cached = findIndexedDirectory(pendingRepairPaths_.front())) {
+            target = cached;
+        }
+    }
+    if (target && startSubtreeScan(target)) {
+        pendingRepairPaths_.clear();
+        return RefreshSchedulerTimerResult::Redraw;
     }
 
-    return RefreshSchedulerTimerResult::None;
+    scanStatus = L"Could not start automatic refresh; retrying after cooldown.";
+    EnterCooldown(timerWindow, now);
+    return RefreshSchedulerTimerResult::RedrawDirty;
 }
 
 ULONGLONG RefreshScheduler::Now()
@@ -314,11 +288,6 @@ void RefreshScheduler::ScheduleTimer(HWND timerWindow, ULONGLONG now) const
     ::SetTimer(timerWindow, kRefreshSchedulerTimerId, static_cast<UINT>(delay), NULL);
 }
 
-ULONGLONG RefreshScheduler::CurrentCooldownMilliseconds() const
-{
-    return cooldownLevel_ <= 1 ? kSchedulerFirstCooldownMilliseconds : kSchedulerSecondCooldownMilliseconds;
-}
-
 void RefreshScheduler::PruneEventTicks(ULONGLONG now)
 {
     while (!eventTicks_.empty() && now - eventTicks_.front() > kSchedulerWindowMilliseconds) {
@@ -338,98 +307,11 @@ size_t RefreshScheduler::AddEventPressure(size_t eventPressure, ULONGLONG now)
     return eventTicks_.size();
 }
 
-void RefreshScheduler::EnterSuppression(HWND timerWindow)
-{
-    state_ = RefreshSchedulerState::Suppressed;
-    eventTicks_.clear();
-    pendingRepairPaths_.clear();
-    quietUntilTick_ = 0;
-    uncertainDirty_ = true;
-    repairOverflow_ = false;
-    KillTimer(timerWindow);
-}
-
 void RefreshScheduler::EnterCooldown(HWND timerWindow, ULONGLONG now)
 {
-    if (cooldownLevel_ >= 2) {
-        EnterSuppression(timerWindow);
-        return;
-    }
-
-    ++cooldownLevel_;
     state_ = RefreshSchedulerState::Cooldown;
     eventTicks_.clear();
-    pendingRepairPaths_.clear();
-    quietUntilTick_ = now + CurrentCooldownMilliseconds();
-    uncertainDirty_ = true;
-    ScheduleTimer(timerWindow, now);
-}
-
-void RefreshScheduler::ExtendCooldown(HWND timerWindow, ULONGLONG now)
-{
-    quietUntilTick_ = now + CurrentCooldownMilliseconds();
-    ScheduleTimer(timerWindow, now);
-}
-
-void RefreshScheduler::EnterPending(HWND timerWindow, ULONGLONG now, bool isScanning)
-{
-    if (state_ == RefreshSchedulerState::Suppressed || state_ == RefreshSchedulerState::Cooldown) {
-        return;
-    }
-
-    state_ = isScanning ? RefreshSchedulerState::Refreshing : RefreshSchedulerState::Pending;
-    quietUntilTick_ = now + kSchedulerPendingQuietMilliseconds;
-    ScheduleTimer(timerWindow, now);
-}
-
-bool RefreshScheduler::TryStartPendingPartialRefresh(
-    bool isScanning,
-    DirectoryNode* rootDirectory,
-    const std::function<DirectoryNode*(const std::wstring&)>& findIndexedDirectory,
-    const std::function<bool(DirectoryNode*)>& startSubtreeScan,
-    std::wstring& scanStatus)
-{
-    if (isScanning || state_ != RefreshSchedulerState::Pending) {
-        return false;
-    }
-
-    if (uncertainDirty_ || repairOverflow_) {
-        pendingRepairPaths_.clear();
-        scanStatus = repairOverflow_ ? L"Too many dirty directories; press F5 to rescan."
-                                     : L"Filesystem changes uncertain; press F5 to rescan.";
-        return false;
-    }
-
-    std::vector<DirectoryNode*> repairTargets;
-    for (std::vector<std::wstring>::const_iterator path = pendingRepairPaths_.begin();
-         path != pendingRepairPaths_.end(); ++path) {
-        DirectoryNode* target = findIndexedDirectory(*path);
-        if (!target || target == rootDirectory) {
-            MarkUncertainDirty();
-            scanStatus = L"Filesystem changes uncertain; press F5 to rescan.";
-            return false;
-        }
-
-        repairTargets.push_back(target);
-    }
-
-    if (repairTargets.empty()) {
-        return false;
-    }
-    if (repairTargets.size() > kMaxPartialRepairsPerCycle) {
-        pendingRepairPaths_.clear();
-        repairOverflow_ = true;
-        scanStatus = L"Too many dirty directories; press F5 to rescan.";
-        return false;
-    }
-
-    DirectoryNode* target = repairTargets.front();
-    pendingRepairPaths_.clear();
-    if (startSubtreeScan(target)) {
-        return true;
-    }
-
     MarkUncertainDirty();
-    scanStatus = L"Could not start partial refresh; press F5 to rescan.";
-    return false;
+    quietUntilTick_ = now + kSchedulerCooldownMilliseconds;
+    ScheduleTimer(timerWindow, now);
 }

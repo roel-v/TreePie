@@ -3,7 +3,10 @@
 
 #include <windows.h>
 
+#include <algorithm>
+#include <iterator>
 #include <memory>
+#include <mutex>
 #include <vector>
 
 namespace {
@@ -12,9 +15,13 @@ const size_t kMaxEventsPerBatch = 256;
 const DWORD kWatcherNotifyFilter =
     FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME | FILE_NOTIFY_CHANGE_SIZE;
 
+struct WatcherInbox {
+    std::mutex mutex;
+    std::unique_ptr<WatcherEventBatch> pending;
+};
+
 struct WatcherThreadContext {
-    HWND notifyWindow;
-    UINT notifyMessage;
+    std::shared_ptr<WatcherInbox> inbox;
     std::wstring rootPath;
     unsigned long generation;
     HANDLE stopEvent;
@@ -22,10 +29,13 @@ struct WatcherThreadContext {
 
 HANDLE g_watcherThread = 0;
 HANDLE g_watcherStopEvent = 0;
+HWND g_timerWindow = nullptr;
+UINT_PTR g_timerId = 0;
+std::shared_ptr<WatcherInbox> g_inbox;
 
-WatcherEventBatch* NewBatch(const WatcherThreadContext& context)
+std::unique_ptr<WatcherEventBatch> NewBatch(const WatcherThreadContext& context)
 {
-    WatcherEventBatch* batch = new WatcherEventBatch();
+    auto batch = std::make_unique<WatcherEventBatch>();
     batch->generation = context.generation;
     batch->rootPath = context.rootPath;
     batch->overflow = false;
@@ -35,35 +45,45 @@ WatcherEventBatch* NewBatch(const WatcherThreadContext& context)
     return batch;
 }
 
-void PostBatch(const WatcherThreadContext& context, WatcherEventBatch* batch)
+void QueueBatch(const WatcherThreadContext& context, std::unique_ptr<WatcherEventBatch> batch)
 {
-    if (!batch) {
+    std::lock_guard<std::mutex> lock(context.inbox->mutex);
+    auto& pending = context.inbox->pending;
+    if (!pending) {
+        pending = std::move(batch);
         return;
     }
 
-    if (!PostMessageW(context.notifyWindow, context.notifyMessage, 0, reinterpret_cast<LPARAM>(batch))) {
-        delete batch;
+    if (batch->runtimeFailure) {
+        pending->runtimeFailure = true;
+        pending->errorCode = batch->errorCode;
     }
+    pending->malformed |= batch->malformed;
+    const size_t available = kMaxEventsPerBatch - pending->events.size();
+    const size_t count = (std::min)(available, batch->events.size());
+    pending->overflow |= batch->overflow || count < batch->events.size();
+    pending->events.insert(pending->events.end(), std::make_move_iterator(batch->events.begin()),
+                           std::make_move_iterator(batch->events.begin() + count));
 }
 
 void PostFailureBatch(const WatcherThreadContext& context, DWORD errorCode)
 {
-    WatcherEventBatch* batch = NewBatch(context);
+    auto batch = NewBatch(context);
     batch->runtimeFailure = true;
     batch->errorCode = errorCode;
-    PostBatch(context, batch);
+    QueueBatch(context, std::move(batch));
 }
 
 void PostOverflowBatch(const WatcherThreadContext& context)
 {
-    WatcherEventBatch* batch = NewBatch(context);
+    auto batch = NewBatch(context);
     batch->overflow = true;
-    PostBatch(context, batch);
+    QueueBatch(context, std::move(batch));
 }
 
 void ParseAndPostBatch(const WatcherThreadContext& context, const BYTE* buffer, DWORD byteCount)
 {
-    WatcherEventBatch* batch = NewBatch(context);
+    auto batch = NewBatch(context);
     size_t offset = 0;
 
     while (offset < byteCount) {
@@ -101,7 +121,7 @@ void ParseAndPostBatch(const WatcherThreadContext& context, const BYTE* buffer, 
         offset += info->NextEntryOffset;
     }
 
-    PostBatch(context, batch);
+    QueueBatch(context, std::move(batch));
 }
 
 DWORD WINAPI WatcherThreadProc(LPVOID lpParam)
@@ -194,7 +214,16 @@ DWORD WINAPI WatcherThreadProc(LPVOID lpParam)
 }
 } // namespace
 
-bool StartDirectoryWatcher(HWND notifyWindow, UINT notifyMessage, const std::wstring& rootPath,
+std::unique_ptr<WatcherEventBatch> TakeWatcherBatch()
+{
+    if (!g_inbox) {
+        return nullptr;
+    }
+    std::lock_guard<std::mutex> lock(g_inbox->mutex);
+    return std::move(g_inbox->pending);
+}
+
+bool StartDirectoryWatcher(HWND notifyWindow, UINT_PTR timerId, const std::wstring& rootPath,
                            unsigned long generation)
 {
     StopDirectoryWatcher();
@@ -212,20 +241,29 @@ bool StartDirectoryWatcher(HWND notifyWindow, UINT notifyMessage, const std::wst
     }
 
     std::unique_ptr<WatcherThreadContext> context(new WatcherThreadContext());
-    context->notifyWindow = notifyWindow;
-    context->notifyMessage = notifyMessage;
+    auto inbox = std::make_shared<WatcherInbox>();
+    context->inbox = inbox;
     context->rootPath = rootPath;
     context->generation = generation;
     context->stopEvent = threadStopEvent;
 
     DWORD threadId = 0;
+    if (!SetTimer(notifyWindow, timerId, 125, nullptr)) {
+        CloseHandle(threadStopEvent);
+        CloseHandle(stopEvent);
+        return false;
+    }
     HANDLE thread = CreateThread(NULL, 0, WatcherThreadProc, context.get(), 0, &threadId);
     if (!thread) {
+        KillTimer(notifyWindow, timerId);
         CloseHandle(threadStopEvent);
         CloseHandle(stopEvent);
         return false;
     }
 
+    g_inbox = std::move(inbox);
+    g_timerWindow = notifyWindow;
+    g_timerId = timerId;
     g_watcherStopEvent = stopEvent;
     g_watcherThread = thread;
     context.release();
@@ -234,6 +272,11 @@ bool StartDirectoryWatcher(HWND notifyWindow, UINT notifyMessage, const std::wst
 
 void StopDirectoryWatcher()
 {
+    if (g_timerWindow) {
+        KillTimer(g_timerWindow, g_timerId);
+        g_timerWindow = nullptr;
+    }
+    g_inbox.reset();
     HANDLE thread = g_watcherThread;
     HANDLE stopEvent = g_watcherStopEvent;
     g_watcherThread = 0;

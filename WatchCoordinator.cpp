@@ -49,8 +49,6 @@ std::wstring WatchCoordinator::StatusText() const
         return L"watch: dirty";
     case WatcherStatus::Cooldown:
         return L"watch: cooldown";
-    case WatcherStatus::Suppressed:
-        return L"watch: suppressed";
     }
 
     return std::wstring();
@@ -64,7 +62,7 @@ void WatchCoordinator::Stop()
     status_ = enabled_ ? WatcherStatus::EnabledPendingRoot : WatcherStatus::Disabled;
 }
 
-bool WatchCoordinator::Start(HWND notifyWindow, UINT notifyMessage, const std::wstring& rootPath)
+bool WatchCoordinator::Start(HWND notifyWindow, UINT_PTR timerId, const std::wstring& rootPath)
 {
     if (rootPath.empty()) {
         StopDirectoryWatcher();
@@ -82,7 +80,7 @@ bool WatchCoordinator::Start(HWND notifyWindow, UINT notifyMessage, const std::w
     StopDirectoryWatcher();
     activeRoot_ = rootPath;
     const unsigned long watcherGeneration = ++activeGeneration_;
-    if (StartDirectoryWatcher(notifyWindow, notifyMessage, rootPath, watcherGeneration)) {
+    if (StartDirectoryWatcher(notifyWindow, timerId, rootPath, watcherGeneration)) {
         status_ = WatcherStatus::WatchingActiveRoot;
         return true;
     }

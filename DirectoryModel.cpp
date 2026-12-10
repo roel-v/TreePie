@@ -14,31 +14,66 @@ DirectoryNode* DirectoryModel::Root() const
     return root_.get();
 }
 
-void DirectoryModel::ReplaceRoot(std::unique_ptr<DirectoryNode> root)
+void DirectoryModel::ReplaceRoot(std::unique_ptr<DirectoryNode> root, PathIndex index)
 {
     root_ = std::move(root);
+    pathIndex_ = std::move(index);
 }
 
-void DirectoryModel::AddDirectoryToPathIndex(DirectoryNode& node)
+DirectoryModel::PathIndex DirectoryModel::BuildPathIndex(DirectoryNode& root)
 {
-    pathIndex_[DirectoryIndexKey(node.FullPath())] = &node;
+    PathIndex index;
+    AddDirectoryToPathIndex(index, root);
+    return index;
+}
+
+void DirectoryModel::AddDirectoryToPathIndex(PathIndex& pathIndex, DirectoryNode& node)
+{
+    pathIndex[DirectoryIndexKey(node.FullPath())] = &node;
 
     const size_t childCount = node.ChildCount();
     for (size_t index = 0; index < childCount; ++index) {
         DirectoryNode* child = node.ChildAt(index);
         if (child) {
-            AddDirectoryToPathIndex(*child);
+            AddDirectoryToPathIndex(pathIndex, *child);
         }
     }
 }
 
-void DirectoryModel::RebuildPathIndex()
+void DirectoryModel::UnindexSubtree(DirectoryNode& node)
 {
-    pathIndex_.clear();
-    DirectoryNode* root = Root();
-    if (root) {
-        AddDirectoryToPathIndex(*root);
+    pathIndex_.erase(DirectoryIndexKey(node.FullPath()));
+    for (size_t i = 0; i < node.ChildCount(); ++i) {
+        UnindexSubtree(*node.ChildAt(i));
     }
+}
+
+DirectoryNode* DirectoryModel::ReplaceSubtree(DirectoryNode& target, std::unique_ptr<DirectoryNode> replacement)
+{
+    DirectoryNode* parent = target.Parent();
+    if (!parent || !replacement) {
+        return nullptr;
+    }
+    UnindexSubtree(target);
+    DirectoryNode* published = parent->ReplaceChild(&target, std::move(replacement));
+    AddDirectoryToPathIndex(pathIndex_, published ? *published : target);
+    UpdateDirtyAncestors(parent);
+    return published;
+}
+
+bool DirectoryModel::RemoveSubtree(DirectoryNode& target)
+{
+    DirectoryNode* parent = target.Parent();
+    if (!parent) {
+        return false;
+    }
+    UnindexSubtree(target);
+    if (!parent->RemoveChild(&target)) {
+        AddDirectoryToPathIndex(pathIndex_, target);
+        return false;
+    }
+    UpdateDirtyAncestors(parent);
+    return true;
 }
 
 bool DirectoryModel::IsSameOrDescendantPath(const std::wstring& pathKey, const std::wstring& ancestorKey)
@@ -110,26 +145,18 @@ bool DirectoryModel::IsNodeInSubtree(DirectoryNode* node, DirectoryNode* subtree
     return false;
 }
 
-bool DirectoryModel::RecomputeAggregateDirtyState(DirectoryNode& node)
+void DirectoryModel::UpdateDirtyAncestors(DirectoryNode* parent)
 {
-    bool descendantDirty = false;
-    const size_t childCount = node.ChildCount();
-    for (size_t index = 0; index < childCount; ++index) {
-        DirectoryNode* child = node.ChildAt(index);
-        if (child && RecomputeAggregateDirtyState(*child)) {
-            descendantDirty = true;
+    for (; parent; parent = parent->Parent()) {
+        bool dirty = false;
+        for (size_t i = 0; i < parent->ChildCount(); ++i) {
+            const DirectoryNode* child = parent->ChildAt(i);
+            if (child->IsDirectDirty() || child->IsAggregateDirty()) {
+                dirty = true;
+                break;
+            }
         }
-    }
-
-    node.SetAggregateDirty(descendantDirty);
-    return node.IsDirectDirty() || descendantDirty;
-}
-
-void DirectoryModel::RefreshAggregateDirtyState()
-{
-    DirectoryNode* root = Root();
-    if (root) {
-        RecomputeAggregateDirtyState(*root);
+        parent->SetAggregateDirty(dirty);
     }
 }
 
@@ -163,7 +190,7 @@ void DirectoryModel::ClearDirtySubtree(DirectoryNode* directory)
     }
 
     directory->ClearDirtyRecursive();
-    RefreshAggregateDirtyState();
+    UpdateDirtyAncestors(directory->Parent());
 }
 
 void DirectoryModel::ClearAllDirtyState()

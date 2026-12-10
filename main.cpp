@@ -52,7 +52,7 @@ WCHAR szAppName[] = L"TreePie";
 #define WIDTH 600
 #define HEIGHT 400
 #define WM_COMPLETE (WM_USER + 0)
-#define WM_WATCHER_BATCH (WM_USER + 3)
+#define TIMER_WATCHER_BATCH 2
 #define TIMER_REFRESH_SCHEDULER 1
 
 LRESULT CALLBACK MainWndProc(HWND, UINT, WPARAM, LPARAM);
@@ -66,7 +66,6 @@ DWORD WINAPI createObjects(LPVOID);
 
 namespace {
 DirectoryNode* RootDirectory();
-void RebuildDirectoryPathIndex();
 bool StartSubtreeScan(DirectoryNode* targetDirectory);
 bool ApplyKnownDirectoryDelete(DirectoryNode* targetDirectory, const std::wstring& status, bool redraw);
 } // namespace
@@ -119,11 +118,6 @@ DirectoryNode* RootDirectory()
     return g_app.directoryModel.Root();
 }
 
-void RebuildDirectoryPathIndex()
-{
-    g_app.directoryModel.RebuildPathIndex();
-}
-
 DirectoryNode* FindIndexedDirectory(const std::wstring& path)
 {
     return g_app.directoryModel.FindIndexedDirectory(path);
@@ -139,11 +133,6 @@ bool IsNodeInSubtree(DirectoryNode* node, DirectoryNode* subtreeRoot)
     return DirectoryModel::IsNodeInSubtree(node, subtreeRoot);
 }
 
-void RefreshAggregateDirtyState()
-{
-    g_app.directoryModel.RefreshAggregateDirtyState();
-}
-
 void MarkDirectoryDirectDirty(DirectoryNode* directory)
 {
     g_app.directoryModel.MarkDirectoryDirectDirty(directory);
@@ -157,11 +146,6 @@ bool MarkNearestDirectoryDirtyFromPath(const std::wstring& path)
 void ClearDirtySubtree(DirectoryNode* directory)
 {
     g_app.directoryModel.ClearDirtySubtree(directory);
-}
-
-void ClearAllDirtyState()
-{
-    g_app.directoryModel.ClearAllDirtyState();
 }
 
 void MarkRootDirectoryDirty()
@@ -182,10 +166,8 @@ bool TreeHasDirtyState()
 bool AccountWatcherBatchForScheduler(const WatcherEventBatch& batch)
 {
     const bool mapSpecificEvents =
-        g_app.refreshScheduler.AccountWatcherBatch(batch, IsScanning(), g_app.window.hWnd);
-    if (g_app.refreshScheduler.State() == RefreshSchedulerState::Suppressed) {
-        SetWatcherStatus(WatcherStatus::Suppressed);
-    } else if (g_app.refreshScheduler.State() == RefreshSchedulerState::Cooldown) {
+        g_app.refreshScheduler.AccountWatcherBatch(batch, g_app.window.hWnd);
+    if (g_app.refreshScheduler.State() == RefreshSchedulerState::Cooldown) {
         SetWatcherStatus(WatcherStatus::Cooldown);
     } else if (mapSpecificEvents) {
         SetWatcherStatus(WatcherStatus::Dirty);
@@ -232,25 +214,10 @@ void NoteCheapRepairCompleted()
     g_app.refreshScheduler.NoteCheapRepairCompleted(g_app.window.hWnd);
 }
 
-void NoteSubtreeRefreshPublishedForScheduler()
-{
-    g_app.refreshScheduler.NoteSubtreeRefreshPublished(g_app.window.hWnd);
-}
-
-void ResetRefreshSchedulerAfterFullPublish()
-{
-    g_app.refreshScheduler.ResetAfterFullPublish(g_app.window.hWnd);
-}
-
-void NoteScanStartedForScheduler()
-{
-    g_app.refreshScheduler.NoteScanStarted(IsWatchEnabled(), g_app.window.hWnd);
-}
-
 void StopActiveWatcher()
 {
     g_app.watchCoordinator.Stop();
-    ResetRefreshSchedulerAfterFullPublish();
+    g_app.refreshScheduler.Reset(g_app.window.hWnd);
 }
 
 void StartWatcherForPublishedRoot()
@@ -274,7 +241,7 @@ void StartWatcherForPublishedRoot()
         return;
     }
 
-    if (!g_app.watchCoordinator.Start(g_app.window.hWnd, WM_WATCHER_BATCH, rootPath)) {
+    if (!g_app.watchCoordinator.Start(g_app.window.hWnd, TIMER_WATCHER_BATCH, rootPath)) {
         g_app.scanStatus = L"Filesystem watch unavailable.";
     }
 }
@@ -335,17 +302,19 @@ void HandleWatcherBatch(WatcherEventBatch& batch)
         g_app.watchCoordinator.MarkRuntimeFailure();
         MarkRootDirectoryDirty();
         MarkSchedulerUncertainDirty();
-        g_app.refreshScheduler.NotePartialRefreshFailed(g_app.window.hWnd);
+        g_app.refreshScheduler.Reset(g_app.window.hWnd);
         g_app.scanStatus = L"Filesystem watch stopped; press F5 to rescan.";
-        drawScene();
+        InvalidateRect(g_app.window.hWnd, nullptr, FALSE);
         return;
     }
 
     bool uncertain = batch.overflow || batch.malformed;
     size_t markedCount = 0;
-    const KnownDirectoryDeleteRepair knownDelete = ClassifyKnownDirectoryDeleteRepair(batch);
+    const auto previousState = g_app.refreshScheduler.State();
     const bool mapSpecificEvents = AccountWatcherBatchForScheduler(batch);
-    if (knownDelete.directory && SchedulerAllowsKnownDeleteRepair()) {
+    const KnownDirectoryDeleteRepair knownDelete =
+        SchedulerAllowsKnownDeleteRepair() ? ClassifyKnownDirectoryDeleteRepair(batch) : KnownDirectoryDeleteRepair{};
+    if (knownDelete.directory) {
         if (ApplyKnownDirectoryDelete(knownDelete.directory, L"Removed cached deleted directory.", false)) {
             NoteCheapRepairCompleted();
             if (g_app.refreshScheduler.State() == RefreshSchedulerState::Cooldown) {
@@ -353,7 +322,7 @@ void HandleWatcherBatch(WatcherEventBatch& batch)
             } else {
                 SetWatcherStatus(TreeHasDirtyState() ? WatcherStatus::Dirty : WatcherStatus::WatchingActiveRoot);
             }
-            drawScene();
+            InvalidateRect(g_app.window.hWnd, nullptr, FALSE);
             return;
         }
 
@@ -361,8 +330,12 @@ void HandleWatcherBatch(WatcherEventBatch& batch)
     }
 
     if (!mapSpecificEvents) {
+        const bool alreadyDirty = RootDirectory() && RootDirectory()->IsDirectDirty();
         MarkRootDirectoryDirty();
         MarkSchedulerUncertainDirty();
+        if (alreadyDirty && previousState == g_app.refreshScheduler.State()) {
+            return;
+        }
         uncertain = true;
         markedCount = 1;
     } else {
@@ -393,22 +366,20 @@ void HandleWatcherBatch(WatcherEventBatch& batch)
 
         if (uncertain) {
             MarkRootDirectoryDirty();
+            MarkSchedulerUncertainDirty();
         }
     }
 
     if (markedCount > 0 || uncertain) {
-        if (g_app.refreshScheduler.State() == RefreshSchedulerState::Suppressed) {
-            SetWatcherStatus(WatcherStatus::Suppressed);
-            g_app.scanStatus = L"Auto refresh paused; press F5 to rescan.";
-        } else if (g_app.refreshScheduler.State() == RefreshSchedulerState::Cooldown) {
+        if (g_app.refreshScheduler.State() == RefreshSchedulerState::Cooldown) {
             SetWatcherStatus(WatcherStatus::Cooldown);
             g_app.scanStatus = L"Filesystem churn detected; refresh cooldown active.";
         } else {
             SetWatcherStatus(WatcherStatus::Dirty);
             g_app.scanStatus =
-                uncertain ? L"Filesystem changes uncertain; press F5 to rescan." : L"Filesystem changes detected.";
+                uncertain ? L"Filesystem changes require a full refresh." : L"Filesystem changes detected.";
         }
-        drawScene();
+        InvalidateRect(g_app.window.hWnd, nullptr, FALSE);
     }
 }
 } // namespace
@@ -435,12 +406,16 @@ bool StartScanRequest(std::unique_ptr<ScanRequest> request, const std::wstring& 
     g_app.scanStatus = status;
     g_app.foundDirectory = 0;
 
+    request->notifyWindow = g_app.window.hWnd;
+    const bool fullScan = request->kind == ScanRequestKind::FullRoot;
     if (!g_app.scanCoordinator.Start(std::move(request), createObjects)) {
         g_app.scanStatus = L"Could not start refresh.";
         return false;
     }
 
-    NoteScanStartedForScheduler();
+    if (IsWatchEnabled()) {
+        g_app.refreshScheduler.NoteScanStarted(fullScan, g_app.window.hWnd);
+    }
     return true;
 }
 
@@ -522,14 +497,11 @@ bool ApplyKnownDirectoryDelete(DirectoryNode* targetDirectory,
     }
 
     const INT64 removedSize = targetDirectory->Size();
-    parent->PropagateSizeDelta(-removedSize);
-    if (!parent->RemoveChild(targetDirectory)) {
+    if (!g_app.directoryModel.RemoveSubtree(*targetDirectory)) {
         return StartFullScan();
     }
-
+    parent->PropagateSizeDelta(-removedSize);
     parent->SortChildrenBySize();
-    RebuildDirectoryPathIndex();
-    RefreshAggregateDirtyState();
     g_app.scanStatus = status;
     if (redraw) {
         drawScene();
@@ -554,16 +526,18 @@ void PublishScanResult(ScanResult& result)
             DirectoryNode* target = FindIndexedDirectory(result.targetPath);
             if (target && target != RootDirectory()) {
                 ApplyKnownDirectoryDelete(target, L"Removed missing refreshed directory.", false);
-                NoteSubtreeRefreshPublishedForScheduler();
                 drawScene();
             } else {
                 if (!MarkNearestDirectoryDirtyFromPath(result.targetPath)) {
                     MarkRootDirectoryDirty();
                 }
                 MarkSchedulerUncertainDirty();
-                g_app.refreshScheduler.NotePartialRefreshFailed(g_app.window.hWnd);
-                SetWatcherStatus(WatcherStatus::Dirty);
-                g_app.scanStatus = L"Partial refresh failed; press F5 to rescan.";
+                if (IsWatchEnabled()) {
+                    g_app.refreshScheduler.NotePartialRefreshFailed(g_app.window.hWnd);
+                    g_app.scanStatus = L"Partial refresh failed; retrying after cooldown.";
+                } else {
+                    g_app.scanStatus = L"Partial refresh failed; press F5 to rescan.";
+                }
             }
             return;
         }
@@ -577,7 +551,7 @@ void PublishScanResult(ScanResult& result)
 
         const bool currentWasInsideTarget = IsNodeInSubtree(g_app.currentDirectory, target);
         const bool foundWasInsideTarget = IsNodeInSubtree(g_app.foundDirectory, target);
-        DirectoryNode* replacement = parent->ReplaceChild(target, std::move(result.root));
+        DirectoryNode* replacement = g_app.directoryModel.ReplaceSubtree(*target, std::move(result.root));
         if (!replacement) {
             StartFullScan();
             return;
@@ -594,18 +568,17 @@ void PublishScanResult(ScanResult& result)
             g_app.foundDirectory = 0;
         }
 
-        RebuildDirectoryPathIndex();
-        RefreshAggregateDirtyState();
         g_app.scanStatus = L"Subtree refreshed.";
-        NoteSubtreeRefreshPublishedForScheduler();
         return;
     }
 
-    g_app.directoryModel.ReplaceRoot(std::move(result.root));
-    g_app.currentDirectory = RootDirectory();
+    const std::wstring previousPath = g_app.created && g_app.currentDirectory ? g_app.currentDirectory->FullPath() : L"";
+    g_app.directoryModel.ReplaceRoot(std::move(result.root), std::move(result.pathIndex));
+    g_app.currentDirectory = previousPath.empty() ? nullptr : FindNearestIndexedDirectory(previousPath);
+    if (!g_app.currentDirectory) {
+        g_app.currentDirectory = RootDirectory();
+    }
     g_app.foundDirectory = 0;
-    ClearAllDirtyState();
-    ResetRefreshSchedulerAfterFullPublish();
     g_app.created = true;
 
     if (!result.status.empty()) {
@@ -769,28 +742,18 @@ void manage_WM_COMPLETE(HWND hWnd, WPARAM wParam, LPARAM lParam)
     GetClientRect(hWnd, &rect);
     ResizeOpenGLViewport(0, 0, rect.right, rect.bottom, g_app.projectionWidth);
 
-    drawScene();
-
-    if (publishedFullRoot) {
-        RebuildDirectoryPathIndex();
-        if (IsWatchEnabled()) {
-            StartWatcherForPublishedRoot();
-            drawScene();
+    if (publishedFullRoot && IsWatchEnabled()) {
+        StartWatcherForPublishedRoot();
+    }
+    if (IsWatchEnabled() && !IsScanning() && g_app.watchCoordinator.Status() != WatcherStatus::Unavailable) {
+        g_app.refreshScheduler.NoteScanPublished(g_app.directoryModel);
+        if (g_app.refreshScheduler.State() == RefreshSchedulerState::Cooldown) {
+            SetWatcherStatus(WatcherStatus::Cooldown);
+        } else {
+            SetWatcherStatus(TreeHasDirtyState() ? WatcherStatus::Dirty : WatcherStatus::WatchingActiveRoot);
         }
     }
-}
-
-void manage_WM_WATCHER_BATCH(HWND hWnd, WPARAM wParam, LPARAM lParam)
-{
-    UNREFERENCED_PARAMETER(hWnd);
-    UNREFERENCED_PARAMETER(wParam);
-
-    std::unique_ptr<WatcherEventBatch> batch(reinterpret_cast<WatcherEventBatch*>(lParam));
-    if (!batch) {
-        return;
-    }
-
-    HandleWatcherBatch(*batch);
+    InvalidateRect(hWnd, nullptr, FALSE);
 }
 
 void manage_WM_SIZE(HWND hWnd, WPARAM wParam, LPARAM lParam)
@@ -865,11 +828,8 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
         break;
 
     case WM_RBUTTONDOWN:
-        if (!IsScanning()) {
+        if (g_app.created) {
             manage_WM_LBUTTONDOWN(hWnd, wParam, lParam);
-        }
-
-        if (!IsScanning()) {
             if (g_app.foundDirectory) {
                 const std::wstring directory = g_app.foundDirectory->FullPath();
                 ShellExecuteW(hWnd, L"explore", directory.c_str(), NULL, NULL, SW_SHOWNORMAL);
@@ -889,10 +849,13 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
     case WM_COMPLETE:
         manage_WM_COMPLETE(hWnd, wParam, lParam);
         break;
-    case WM_WATCHER_BATCH:
-        manage_WM_WATCHER_BATCH(hWnd, wParam, lParam);
-        break;
     case WM_TIMER:
+        if (wParam == TIMER_WATCHER_BATCH) {
+            if (auto batch = TakeWatcherBatch()) {
+                HandleWatcherBatch(*batch);
+            }
+            break;
+        }
         if (wParam == TIMER_REFRESH_SCHEDULER) {
             HandleRefreshSchedulerTimer();
             break;
@@ -946,7 +909,7 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
         break;*/
 
     case WM_LBUTTONDBLCLK:
-        if (!IsScanning()) {
+        if (g_app.created) {
             manage_WM_LBUTTONDOWN(hWnd, wParam, lParam);
 
             if (g_app.foundDirectory && g_app.foundDirectory->Step() != 1) {
@@ -963,7 +926,7 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
         break;
 
     case WM_MOUSEMOVE:
-        if (!IsScanning()) {
+        if (g_app.created) {
             manage_WM_LBUTTONDOWN(hWnd, wParam, lParam);
         }
         break;
@@ -1097,7 +1060,11 @@ DWORD WINAPI createObjects(LPVOID lpParam)
         const std::wstring displayName =
             request->kind == ScanRequestKind::Subtree ? request->displayName : request->rootPath;
         std::wstring scanPath = ScannerPathFromRoot(scanRoot);
-        g_app.directoryScanner.Scan(*result->root, scanPath, displayName, request->cancelFlag.get());
+        DirectoryScanner scanner;
+        scanner.Scan(*result->root, scanPath, displayName, request->cancelFlag.get());
+        if (request->kind == ScanRequestKind::FullRoot && !request->cancelFlag->load()) {
+            result->pathIndex = DirectoryModel::BuildPathIndex(*result->root);
+        }
         if (request->cancelFlag && request->cancelFlag->load()) {
             result->canceled = true;
             result->root.reset();
@@ -1105,7 +1072,7 @@ DWORD WINAPI createObjects(LPVOID lpParam)
     }
 
     ScanResult* postedResult = result.release();
-    if (!PostMessage(g_app.window.hWnd, WM_COMPLETE, 0, reinterpret_cast<LPARAM>(postedResult))) {
+    if (!PostMessage(request->notifyWindow, WM_COMPLETE, 0, reinterpret_cast<LPARAM>(postedResult))) {
         delete postedResult;
     }
 
