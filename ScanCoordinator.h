@@ -2,6 +2,7 @@
 
 #include "DirectoryModel.h"
 #include "DirectoryScanner.h"
+#include "SnapshotWriter.h"
 
 #include <windows.h>
 
@@ -15,6 +16,7 @@ enum class ScanRequestKind {
 };
 
 struct ScanRequest {
+    bool trySnapshot = false;
     HWND notifyWindow;
     ScanRequestKind kind;
     unsigned long generation;
@@ -28,6 +30,8 @@ struct ScanRequest {
 };
 
 struct ScanResult {
+    bool cached = false;
+    SnapshotWrite snapshot;
     ScanOutcome outcome = ScanOutcome::Complete;
     ScanRequestKind kind;
     unsigned long generation;

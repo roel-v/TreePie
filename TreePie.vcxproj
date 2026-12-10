@@ -146,6 +146,7 @@
   <ItemGroup>
     <ClCompile Include="CacheIdentity.cpp" />
     <ClCompile Include="SnapshotStore.cpp" />
+    <ClCompile Include="SnapshotWriter.cpp" />
     <ClCompile Include="CommandLineOptions.cpp" />
     <ClCompile Include="DirectoryModel.cpp" />
     <ClCompile Include="DirectoryNode.cpp" />
@@ -172,6 +173,7 @@
     <ClInclude Include="ChartMetrics.h" />
     <ClInclude Include="CacheIdentity.h" />
     <ClInclude Include="SnapshotStore.h" />
+    <ClInclude Include="SnapshotWriter.h" />
     <ClInclude Include="CommandLineOptions.h" />
     <ClInclude Include="DirectoryModel.h" />
     <ClInclude Include="DirectoryNode.h" />

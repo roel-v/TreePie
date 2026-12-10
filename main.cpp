@@ -75,7 +75,26 @@ bool ApplyKnownDirectoryDelete(DirectoryNode* targetDirectory, const std::wstrin
 TreePieApp g_app;
 
 namespace {
+SnapshotWriter snapshotWriter;
+std::mutex resultDelivery;
+
+void PostScanResult(const ScanRequest& request, std::unique_ptr<ScanResult> result)
+{
+    std::lock_guard<std::mutex> lock(resultDelivery);
+    if (!request.cancelFlag->load() &&
+        PostMessage(request.notifyWindow, WM_COMPLETE, 0, reinterpret_cast<LPARAM>(result.get()))) result.release();
+}
+std::wstring cachedCapture;
 std::wstring pressedPath;
+
+std::wstring FormatCapture(INT64 capture)
+{
+    time_t time = static_cast<time_t>(capture);
+    tm local{};
+    wchar_t text[64]{};
+    if (localtime_s(&local, &time) || !wcsftime(text, 64, L"%Y-%m-%d %H:%M:%S", &local)) return L"Cached chart";
+    return std::wstring(L"Cached ") + text;
+}
 std::wstring pendingReviewPath;
 
 void ApplyPendingReviewClick(HWND window)
@@ -404,7 +423,7 @@ void HandleWatcherBatch(WatcherEventBatch& batch)
 double pi = 3.141592654;
 
 namespace {
-bool StartFullScan();
+bool StartFullScan(bool trySnapshot = false);
 bool StartSubtreeScan(DirectoryNode* targetDirectory);
 
 void SupersedeActiveScan()
@@ -420,7 +439,6 @@ bool StartScanRequest(std::unique_ptr<ScanRequest> request, const std::wstring& 
     }
 
     g_app.scanStatus = status;
-    g_app.foundDirectory = 0;
 
     request->notifyWindow = g_app.window.hWnd;
     const bool fullScan = request->kind == ScanRequestKind::FullRoot;
@@ -442,10 +460,11 @@ bool StartScanRequest(std::unique_ptr<ScanRequest> request, const std::wstring& 
     return true;
 }
 
-bool StartFullScan()
+bool StartFullScan(bool trySnapshot)
 {
     std::unique_ptr<ScanRequest> request(new ScanRequest());
     request->kind = ScanRequestKind::FullRoot;
+    request->trySnapshot = trySnapshot;
     request->rootPath = NormalizeRootPath(g_app.window.commandLine);
     request->targetPath = request->rootPath;
     request->targetParentPath.clear();
@@ -598,12 +617,13 @@ void PublishScanResult(ScanResult& result)
     }
 
     const std::wstring previousPath = g_app.created && g_app.currentDirectory ? g_app.currentDirectory->FullPath() : L"";
+    const std::wstring hoverPath = g_app.foundDirectory ? g_app.foundDirectory->FullPath() : L"";
     g_app.directoryModel.ReplaceRoot(std::move(result.root), std::move(result.pathIndex));
     g_app.currentDirectory = previousPath.empty() ? nullptr : FindNearestIndexedDirectory(previousPath);
     if (!g_app.currentDirectory) {
         g_app.currentDirectory = RootDirectory();
     }
-    g_app.foundDirectory = 0;
+    g_app.foundDirectory = hoverPath.empty() ? nullptr : FindIndexedDirectory(hoverPath);
     g_app.created = true;
 
     if (!result.status.empty()) {
@@ -617,6 +637,7 @@ void PublishScanResult(ScanResult& result)
 std::wstring CurrentStatusText()
 {
     std::wstring status;
+    AppendStatusPart(status, cachedCapture);
     AppendStatusPart(status, g_app.scanStatus);
     AppendStatusPart(status, WatcherStatusText());
     AppendStatusPart(status, SchedulerStatusText());
@@ -754,6 +775,15 @@ void manage_WM_COMPLETE(HWND hWnd, WPARAM wParam, LPARAM lParam)
     }
 
     KillTimer(hWnd, TIMER_STARTUP_PROGRESS);
+    if (result->cached) {
+        if (!IsScanning()) return;
+        PublishScanResult(*result);
+        cachedCapture = FormatCapture(result->snapshot.captureTime);
+        g_app.scanStatus = L"Verifying...";
+        snapshotWriter.Submit(std::move(result->snapshot));
+        InvalidateRect(hWnd, nullptr, FALSE);
+        return;
+    }
     g_app.scanCoordinator.CompleteCurrent();
     const bool publishedFullRoot = result->kind == ScanRequestKind::FullRoot;
     if (result->outcome == ScanOutcome::Failed || (publishedFullRoot && result->targetMissing)) {
@@ -763,6 +793,11 @@ void manage_WM_COMPLETE(HWND hWnd, WPARAM wParam, LPARAM lParam)
         return;
     }
     PublishScanResult(*result);
+    if (publishedFullRoot) {
+        cachedCapture.clear();
+        if (g_app.scanStatus == L"Verifying...") g_app.scanStatus.clear();
+    }
+    snapshotWriter.Submit(std::move(result->snapshot));
 
     RECT rect;
 
@@ -826,7 +861,7 @@ void startup()
     DrawTreePieStartupScreen(g_app, WatcherStatusText());
 
     if (!IsScanning()) {
-        StartFullScan();
+        StartFullScan(!g_app.created);
     }
 }
 /* main window procedure */
@@ -916,7 +951,14 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 
     case WM_DESTROY:
         StopActiveWatcher();
-        SupersedeActiveScan();
+        {
+            std::lock_guard<std::mutex> lock(resultDelivery);
+            SupersedeActiveScan();
+            MSG pending{};
+            while (PeekMessage(&pending, hWnd, WM_COMPLETE, WM_COMPLETE, PM_REMOVE)) {
+                delete reinterpret_cast<ScanResult*>(pending.lParam);
+            }
+        }
         g_app.radialRenderer.Release();
         g_app.review.Shutdown();
         ShutdownOpenGLView();
@@ -992,8 +1034,7 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
         case VK_F5:
 
             // Process the F5 key.
-            startup();
-
+            StartFullScan();
             break;
 
 #ifdef _DEBUG
@@ -1116,9 +1157,31 @@ DWORD WINAPI createObjects(LPVOID lpParam)
         const std::wstring displayName =
             request->kind == ScanRequestKind::Subtree ? request->displayName : request->rootPath;
         std::wstring scanPath = ScannerPathFromRoot(scanRoot);
+        auto identity = ResolveCacheIdentity(scanRoot);
+        INT64 token = 0;
+        if (identity.Eligible() && EnsurePrivateCacheDirectory(identity.directory)) {
+            SnapshotStore store(identity.directory);
+            token = store.BeginScan();
+            if (token && request->trySnapshot) {
+                auto tree = store.Load(identity.volumePath, scanRoot, *request->cancelFlag);
+                if (tree.root && !request->cancelFlag->load()) {
+                    auto cached = std::make_unique<ScanResult>();
+                    cached->kind = request->kind;
+                    cached->generation = request->generation;
+                    cached->cached = true;
+                    cached->root = std::move(tree.root);
+                    cached->pathIndex = DirectoryModel::BuildPathIndex(*cached->root);
+                    cached->snapshot = {identity, tree.token, tree.captureTime, {}};
+                    PostScanResult(*request, std::move(cached));
+                }
+            }
+        }
         DirectoryScanner scanner;
         scanner.Scan(*result->root, scanPath, displayName, request->cancelFlag.get(), request->progress.get(),
-                     &result->outcome);
+                     &result->outcome, identity.directory);
+        if (token && result->outcome == ScanOutcome::Complete && !request->cancelFlag->load()) {
+            result->snapshot = {identity, token, static_cast<INT64>(std::time(nullptr)), SnapshotStore::Flatten(*result->root)};
+        }
         result->targetMissing = result->outcome == ScanOutcome::Missing;
         if (request->kind == ScanRequestKind::FullRoot && !request->cancelFlag->load()) {
             if (request->progress) {
@@ -1132,10 +1195,7 @@ DWORD WINAPI createObjects(LPVOID lpParam)
         }
     }
 
-    ScanResult* postedResult = result.release();
-    if (!PostMessage(request->notifyWindow, WM_COMPLETE, 0, reinterpret_cast<LPARAM>(postedResult))) {
-        delete postedResult;
-    }
+    PostScanResult(*request, std::move(result));
 
     return 0;
 }
