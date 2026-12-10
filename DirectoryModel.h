@@ -13,7 +13,7 @@ public:
     DirectoryNode* Root() const;
     using PathIndex = std::unordered_map<std::wstring, DirectoryNode*>;
     static PathIndex BuildPathIndex(DirectoryNode& root);
-    void ReplaceRoot(std::unique_ptr<DirectoryNode> root, PathIndex index);
+    void SwapRoot(std::unique_ptr<DirectoryNode>& root, PathIndex& index);
     DirectoryNode* ReplaceSubtree(DirectoryNode& target, std::unique_ptr<DirectoryNode> replacement);
     bool RemoveSubtree(DirectoryNode& target);
 

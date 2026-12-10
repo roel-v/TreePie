@@ -2,6 +2,7 @@
 
 #include "DirectoryModel.h"
 #include "PathUtils.h"
+#include <algorithm>
 
 namespace {
 const UINT_PTR kRefreshSchedulerTimerId = 1;
@@ -9,6 +10,8 @@ const ULONGLONG kSchedulerWindowMilliseconds = 10000;
 const size_t kSchedulerStormEventThreshold = 20;
 const ULONGLONG kSchedulerPendingQuietMilliseconds = 2000;
 const ULONGLONG kSchedulerCooldownMilliseconds = 30000;
+// A watched volume can keep receiving unrelated writes after a build finishes.
+const ULONGLONG kMaxCooldownMilliseconds = 3 * kSchedulerCooldownMilliseconds;
 const size_t kMaxPartialRepairsPerCycle = 1;
 } // namespace
 
@@ -186,6 +189,7 @@ void RefreshScheduler::NoteScanStarted(bool fullScan, HWND timerWindow)
         Reset(timerWindow);
     }
     state_ = RefreshSchedulerState::Refreshing;
+    cooldownDeadline_ = 0;
     quietUntilTick_ = 0;
     KillTimer(timerWindow);
 }
@@ -198,6 +202,7 @@ void RefreshScheduler::NotePartialRefreshFailed(HWND timerWindow)
 void RefreshScheduler::Reset(HWND timerWindow)
 {
     state_ = RefreshSchedulerState::Idle;
+    cooldownDeadline_ = 0;
     eventTicks_.clear();
     pendingRepairPaths_.clear();
     quietUntilTick_ = 0;
@@ -242,6 +247,7 @@ RefreshSchedulerTimerResult RefreshScheduler::HandleTimer(
     }
 
     scanStatus = L"Could not start automatic refresh; retrying after cooldown.";
+    cooldownDeadline_ = 0;
     EnterCooldown(timerWindow, now);
     return RefreshSchedulerTimerResult::RedrawDirty;
 }
@@ -309,9 +315,15 @@ size_t RefreshScheduler::AddEventPressure(size_t eventPressure, ULONGLONG now)
 
 void RefreshScheduler::EnterCooldown(HWND timerWindow, ULONGLONG now)
 {
+    if (state_ != RefreshSchedulerState::Cooldown || !cooldownDeadline_) {
+        cooldownDeadline_ = now + kMaxCooldownMilliseconds;
+    }
     state_ = RefreshSchedulerState::Cooldown;
     eventTicks_.clear();
     MarkUncertainDirty();
-    quietUntilTick_ = now + kSchedulerCooldownMilliseconds;
-    ScheduleTimer(timerWindow, now);
+    const auto next = (std::min)(now + kSchedulerCooldownMilliseconds, cooldownDeadline_);
+    if (quietUntilTick_ != next) {
+        quietUntilTick_ = next;
+        ScheduleTimer(timerWindow, now);
+    }
 }

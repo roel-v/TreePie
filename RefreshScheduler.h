@@ -72,6 +72,7 @@ private:
     std::deque<ULONGLONG> eventTicks_;
     std::vector<std::wstring> pendingRepairPaths_;
     ULONGLONG quietUntilTick_;
+    ULONGLONG cooldownDeadline_ = 0;
     bool uncertainDirty_;
     bool repairOverflow_;
 };

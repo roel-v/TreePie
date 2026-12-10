@@ -10,6 +10,7 @@
 #include <future>
 #include <memory>
 #include <string>
+#include <vector>
 
 enum class ScanRequestKind {
     FullRoot,
@@ -62,9 +63,11 @@ public:
     bool Start(std::unique_ptr<ScanRequest> request, LPTHREAD_START_ROUTINE worker);
     void Supersede();
     void CompleteCurrent();
+    void Shutdown();
 
 private:
-    void CloseThreadHandle();
+    void RetireWorker();
+    std::vector<HANDLE> retiring_;
 
     HANDLE thread_;
     bool scanning_;

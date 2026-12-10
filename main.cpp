@@ -36,6 +36,8 @@ Copyright (c) 2001/2009, Marco Borgna (mailto:borgna.marco@gmail.com)
 #include "WatchCoordinator.h"
 #include "Watcher.h"
 
+#include <chrono>
+#include <ctime>
 #include <filesystem>
 #include <memory>
 #include <vector>
@@ -618,7 +620,9 @@ void PublishScanResult(ScanResult& result)
 
     const std::wstring previousPath = g_app.created && g_app.currentDirectory ? g_app.currentDirectory->FullPath() : L"";
     const std::wstring hoverPath = g_app.foundDirectory ? g_app.foundDirectory->FullPath() : L"";
-    g_app.directoryModel.ReplaceRoot(std::move(result.root), std::move(result.pathIndex));
+    g_app.directoryModel.SwapRoot(result.root, result.pathIndex);
+    result.snapshot.retiredRoot = std::move(result.root);
+    result.snapshot.retiredIndex = std::move(result.pathIndex);
     g_app.currentDirectory = previousPath.empty() ? nullptr : FindNearestIndexedDirectory(previousPath);
     if (!g_app.currentDirectory) {
         g_app.currentDirectory = RootDirectory();
@@ -776,8 +780,10 @@ void manage_WM_COMPLETE(HWND hWnd, WPARAM wParam, LPARAM lParam)
 
     KillTimer(hWnd, TIMER_STARTUP_PROGRESS);
     if (result->cached) {
-        if (!IsScanning()) return;
         PublishScanResult(*result);
+#ifdef TREEPIE_CACHE_TEST
+        SetPropW(hWnd, L"TreePie.Cached", reinterpret_cast<HANDLE>(GetTickCount64()));
+#endif
         cachedCapture = FormatCapture(result->snapshot.captureTime);
         g_app.scanStatus = L"Verifying...";
         snapshotWriter.Submit(std::move(result->snapshot));
@@ -788,13 +794,22 @@ void manage_WM_COMPLETE(HWND hWnd, WPARAM wParam, LPARAM lParam)
     verifyingFullRoot = false;
     const bool publishedFullRoot = result->kind == ScanRequestKind::FullRoot;
     if (result->outcome == ScanOutcome::Failed || (publishedFullRoot && result->targetMissing)) {
+#ifdef TREEPIE_CACHE_TEST
+        SetPropW(hWnd, L"TreePie.Failed", reinterpret_cast<HANDLE>(GetTickCount64()));
+#endif
         g_app.scanStatus = L"Could not verify this directory. Press F5 to retry.";
         if (!publishedFullRoot && IsWatchEnabled()) g_app.refreshScheduler.NotePartialRefreshFailed(hWnd);
         InvalidateRect(hWnd, nullptr, FALSE);
         return;
     }
     PublishScanResult(*result);
+#ifdef TREEPIE_CACHE_TEST
+    SetPropW(hWnd, L"TreePie.LastLive", reinterpret_cast<HANDLE>(GetTickCount64()));
+#endif
     if (publishedFullRoot) {
+#ifdef TREEPIE_CACHE_TEST
+        SetPropW(hWnd, L"TreePie.Verified", reinterpret_cast<HANDLE>(GetTickCount64()));
+#endif
         cachedCapture.clear();
         if (g_app.scanStatus == L"Verifying...") g_app.scanStatus.clear();
     }
@@ -861,7 +876,7 @@ void startup()
 {
     DrawTreePieStartupScreen(g_app, WatcherStatusText());
 
-    if (!startupRequested && !IsScanning()) {
+    if (!startupRequested && !g_app.window.commandLine.empty() && !IsScanning()) {
         startupRequested = true;
         StartFullScan(!g_app.created);
     }
@@ -938,7 +953,7 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 
     case WM_SIZE:
         g_app.radialRenderer.Resize();
-        if (IsScanning() && !g_app.created) {
+        if (!g_app.created) {
             RECT rect;
             GetClientRect(hWnd, &rect);
             ResizeOpenGLViewport(0, 0, rect.right, rect.bottom, g_app.projectionWidth);
@@ -962,6 +977,7 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
                 delete reinterpret_cast<ScanResult*>(pending.lParam);
             }
         }
+        g_app.scanCoordinator.Shutdown();
         g_app.radialRenderer.Release();
         g_app.review.Shutdown();
         ShutdownOpenGLView();
@@ -1165,7 +1181,7 @@ DWORD WINAPI createObjects(LPVOID lpParam)
         if (identity.Eligible() && EnsurePrivateCacheDirectory(identity.directory)) {
             SnapshotStore store(identity.directory);
             token = store.BeginScan();
-            if (token && request->trySnapshot) {
+            if (request->trySnapshot) {
                 auto tree = store.Load(identity.volumePath, scanRoot, *request->cancelFlag);
                 if (tree.root && !request->cancelFlag->load()) {
                     auto cached = std::make_unique<ScanResult>();
@@ -1181,9 +1197,20 @@ DWORD WINAPI createObjects(LPVOID lpParam)
         }
         while (request->watcherReady.valid() && !request->cancelFlag->load() &&
                request->watcherReady.wait_for(std::chrono::milliseconds(50)) == std::future_status::timeout) {}
+#ifdef TREEPIE_CACHE_TEST
+        wchar_t session[33]{};
+        if (GetEnvironmentVariableW(L"TREEPIE_TEST_SESSION",session,33)==32) {
+            const auto name = std::wstring(L"Local\\TreePie-Verify-")+session;
+            HANDLE gate = OpenEventW(SYNCHRONIZE,FALSE,name.c_str());
+            if (gate) {
+                while (!request->cancelFlag->load() && WaitForSingleObject(gate,50)==WAIT_TIMEOUT) {}
+                CloseHandle(gate);
+            }
+        }
+#endif
         DirectoryScanner scanner;
         scanner.Scan(*result->root, scanPath, displayName, request->cancelFlag.get(), request->progress.get(),
-                     &result->outcome, identity.directory);
+                     &result->outcome, identity.excludedRelative.empty() ? L"" : scanPath + identity.excludedRelative);
         if (token && result->outcome == ScanOutcome::Complete && !request->cancelFlag->load()) {
             result->snapshot = {identity, token, static_cast<INT64>(std::time(nullptr)), SnapshotStore::Flatten(*result->root)};
         }

@@ -2,7 +2,6 @@
 #include "CacheIdentity.h"
 #include "DirectoryNode.h"
 #include <atomic>
-#include <cstdint>
 #include <vector>
 
 struct SnapshotRow {
@@ -24,6 +23,7 @@ public:
     void Touch(INT64 token) const;
     bool Save(const std::wstring& key, INT64 token, INT64 captureTime, const std::vector<SnapshotRow>& rows) const;
     static std::vector<SnapshotRow> Flatten(const DirectoryNode& root);
+
 private:
     std::wstring directory_;
     INT64 budget_, reserve_;

@@ -264,11 +264,7 @@ bool StartDirectoryWatcher(HWND notifyWindow, UINT_PTR timerId, const std::wstri
     context->inbox = inbox;
     context->rootPath = rootPath;
     context->generation = generation;
-    auto cache = ResolveCacheIdentity(rootPath);
-    auto prefix = rootPath;
-    if (!prefix.empty() && prefix.back() != L'\\') prefix += L'\\';
-    if (cache.directory.size() > prefix.size() && _wcsnicmp(cache.directory.data(), prefix.data(), prefix.size()) == 0)
-        context->ignored = cache.directory.substr(prefix.size());
+    context->ignored = ResolveCacheIdentity(rootPath).excludedRelative;
     auto ready = context->ready.get_future().share();
     context->stopEvent = threadStopEvent;
 

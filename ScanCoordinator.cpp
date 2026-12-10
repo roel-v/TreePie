@@ -1,4 +1,5 @@
 #include "ScanCoordinator.h"
+#include <algorithm>
 
 ScanCoordinator::ScanCoordinator()
     : thread_(0)
@@ -9,7 +10,7 @@ ScanCoordinator::ScanCoordinator()
 
 ScanCoordinator::~ScanCoordinator()
 {
-    Supersede();
+    Shutdown();
 }
 
 bool ScanCoordinator::IsScanning() const
@@ -19,7 +20,7 @@ bool ScanCoordinator::IsScanning() const
 
 bool ScanCoordinator::IsCurrentResult(const ScanResult& result) const
 {
-    return result.generation == activeGeneration_ && !result.canceled;
+    return scanning_ && result.generation == activeGeneration_ && !result.canceled;
 }
 
 bool ScanCoordinator::Start(std::unique_ptr<ScanRequest> request, LPTHREAD_START_ROUTINE worker)
@@ -56,7 +57,7 @@ void ScanCoordinator::Supersede()
     if (activeCancelFlag_) {
         activeCancelFlag_->store(true);
     }
-    CloseThreadHandle();
+    RetireWorker();
     scanning_ = false;
     activeCancelFlag_.reset();
     progress_.reset();
@@ -64,16 +65,31 @@ void ScanCoordinator::Supersede()
 
 void ScanCoordinator::CompleteCurrent()
 {
-    CloseThreadHandle();
+    RetireWorker();
     scanning_ = false;
     activeCancelFlag_.reset();
     progress_.reset();
 }
 
-void ScanCoordinator::CloseThreadHandle()
+void ScanCoordinator::RetireWorker()
 {
     if (thread_) {
-        CloseHandle(thread_);
-        thread_ = 0;
+        retiring_.push_back(thread_);
+        thread_ = nullptr;
     }
+    retiring_.erase(std::remove_if(retiring_.begin(), retiring_.end(), [](HANDLE worker) {
+        if (WaitForSingleObject(worker, 0) != WAIT_OBJECT_0) return false;
+        CloseHandle(worker);
+        return true;
+    }), retiring_.end());
+}
+
+void ScanCoordinator::Shutdown()
+{
+    Supersede();
+    for (HANDLE worker : retiring_) {
+        WaitForSingleObject(worker, INFINITE);
+        CloseHandle(worker);
+    }
+    retiring_.clear();
 }

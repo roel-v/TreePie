@@ -14,10 +14,10 @@ DirectoryNode* DirectoryModel::Root() const
     return root_.get();
 }
 
-void DirectoryModel::ReplaceRoot(std::unique_ptr<DirectoryNode> root, PathIndex index)
+void DirectoryModel::SwapRoot(std::unique_ptr<DirectoryNode>& root, PathIndex& index)
 {
-    root_ = std::move(root);
-    pathIndex_ = std::move(index);
+    root_.swap(root);
+    pathIndex_.swap(index);
 }
 
 DirectoryModel::PathIndex DirectoryModel::BuildPathIndex(DirectoryNode& root)
