@@ -1,7 +1,6 @@
 #include "OpenGLScene.h"
 
 #include "OpenGLText.h"
-#include "RadialLayout.h"
 #include "Utf8.h"
 
 #include <windows.h>
@@ -110,13 +109,13 @@ void DrawTreePieScene(TreePieApp& app, const std::wstring& statusText)
     glPushMatrix();
     glTranslated(0.0, 0.0, -0.9);
 
-    RadialLayout::Paint(*app.currentDirectory, app.radialRenderer, 360.0f, 0, 1, 0, false);
+    app.radialRenderer.DrawChart(*app.currentDirectory);
 
     glPopMatrix();
 
     const std::string status = W2U(statusText);
     if (app.foundDirectory) {
-        app.radialRenderer.Repaint(*app.foundDirectory, true);
+        app.radialRenderer.Highlight(*app.foundDirectory);
 
         if (app.currentDirectory != rootDirectory) {
             app.radialRenderer.StatusMessage(*app.foundDirectory, status.c_str(), "UP");

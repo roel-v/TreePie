@@ -8,6 +8,8 @@
 #include <GL/gl.h>
 #include <GL/glu.h>
 #include <time.h>
+#include <algorithm>
+#include <cmath>
 
 namespace {
 const int kPaletteLength = 28;
@@ -141,9 +143,13 @@ void OpenGLRadialRenderer::StatusMessage(DirectoryNode& node, const char* messag
     glMatrixMode(GL_MODELVIEW);
 }
 
-void OpenGLRadialRenderer::DrawSector(DirectoryNode& node, double startAngle, double sweepAngle, double startRadius,
-                                      double radius, bool lit)
+void OpenGLRadialRenderer::DrawSector(const RadialLayout::Sector& sector, bool lit)
 {
+    const DirectoryNode& node = *sector.node;
+    const double startAngle = sector.startAngle;
+    const double sweepAngle = sector.sweepAngle;
+    const double startRadius = sector.innerRadius;
+    const double radius = sector.outerRadius;
     GLUquadricObj* quadObj = gluNewQuadric();
     if (!quadObj) {
         return;
@@ -194,10 +200,143 @@ void OpenGLRadialRenderer::DrawSector(DirectoryNode& node, double startAngle, do
     gluDeleteQuadric(quadObj);
 }
 
-double OpenGLRadialRenderer::Repaint(DirectoryNode& node, bool lit)
+void OpenGLRadialRenderer::Release()
 {
-    glPushMatrix();
-    const double paintedAngle = RadialLayout::Repaint(node, *this, lit);
-    glPopMatrix();
-    return paintedAngle;
+    glDeleteTextures(2, images_);
+    images_[0] = images_[1] = 0;
+    viewportWidth_ = 0;
+    root_ = nullptr;
+}
+
+void OpenGLRadialRenderer::Prepare(DirectoryNode& root)
+{
+    if (root_ == &root) {
+        return;
+    }
+    layout_.Build(root);
+    root_ = &root;
+    viewportWidth_ = 0;
+}
+
+void OpenGLRadialRenderer::CacheImages()
+{
+    GLint viewport[4];
+    glGetIntegerv(GL_VIEWPORT, viewport);
+    viewportWidth_ = viewport[2];
+    viewportHeight_ = viewport[3];
+    glDeleteTextures(2, images_);
+    images_[0] = images_[1] = 0;
+    GLint limit = 0;
+    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &limit);
+    if (!viewportWidth_ || !viewportHeight_ || viewportWidth_ > limit || viewportHeight_ > limit) {
+        return;
+    }
+
+    // Power-of-two storage also works on the Windows OpenGL 1.1 implementation.
+    textureWidth_ = textureHeight_ = 1;
+    while (textureWidth_ < viewportWidth_) {
+        textureWidth_ *= 2;
+    }
+    while (textureHeight_ < viewportHeight_) {
+        textureHeight_ *= 2;
+    }
+    glGenTextures(2, images_);
+    for (int lit = 0; lit < 2; ++lit) {
+        glBindTexture(GL_TEXTURE_2D, images_[lit]);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, textureWidth_, textureHeight_, 0, GL_RGB, GL_UNSIGNED_BYTE, nullptr);
+        GLint width = 0;
+        glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &width);
+        if (width != textureWidth_) {
+            glDeleteTextures(2, images_);
+            images_[0] = images_[1] = 0;
+            break;
+        }
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        for (const auto& sector : layout_.Sectors()) {
+            DrawSector(sector, lit != 0);
+        }
+        glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, viewportWidth_, viewportHeight_);
+    }
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+}
+
+void OpenGLRadialRenderer::DrawImage(GLuint texture, const RadialLayout::Sector* selection) const
+{
+    const double pixelsPerUnit = (std::min)(viewportWidth_, viewportHeight_) / 6.0;
+    auto vertex = [&](double x, double y) {
+        glTexCoord2d((viewportWidth_ * 0.5 + x * pixelsPerUnit) / textureWidth_,
+                     (viewportHeight_ * 0.5 + y * pixelsPerUnit) / textureHeight_);
+        glVertex2d(x, y);
+    };
+    glEnable(GL_TEXTURE_2D);
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glColor3ub(255, 255, 255);
+    if (!selection || selection->innerRadius == 0) {
+        const double right = viewportWidth_ * 0.5 / pixelsPerUnit;
+        const double top = viewportHeight_ * 0.5 / pixelsPerUnit;
+        glBegin(GL_QUADS);
+        vertex(-right, -top);
+        vertex(right, -top);
+        vertex(right, top);
+        vertex(-right, top);
+        glEnd();
+    } else {
+        // All visible descendants lie in this angular interval and outside its inner ring.
+        // Both images have the same background in empty spaces between descendants.
+        const int slices = (std::max)(2, static_cast<int>(selection->sweepAngle / 3.0));
+        glBegin(GL_QUAD_STRIP);
+        for (int i = 0; i <= slices; ++i) {
+            const double radians = (selection->startAngle + selection->sweepAngle * i / slices) *
+                                   (3.141592653589793 / 180.0);
+            const double x = std::sin(radians), y = std::cos(radians);
+            vertex(x * selection->innerRadius, y * selection->innerRadius);
+            vertex(x * 4.1, y * 4.1);
+        }
+        glEnd();
+    }
+    glDisable(GL_TEXTURE_2D);
+}
+
+void OpenGLRadialRenderer::DrawChart(DirectoryNode& root)
+{
+    Prepare(root);
+    if (!viewportWidth_) {
+        CacheImages();
+    }
+    if (images_[0]) {
+        DrawImage(images_[0], nullptr);
+    } else {
+        for (const auto& sector : layout_.Sectors()) {
+            DrawSector(sector, false);
+        }
+    }
+}
+
+void OpenGLRadialRenderer::Highlight(const DirectoryNode& node)
+{
+    const auto& sectors = layout_.Sectors();
+    const size_t first = layout_.IndexOf(node);
+    if (first == sectors.size()) {
+        return;
+    }
+    if (images_[1]) {
+        // The clipped texture includes white space. Keep it out of the depth
+        // buffer so the status text can still be drawn anywhere in the window.
+        glDepthMask(GL_FALSE);
+        DrawImage(images_[1], &sectors[first]);
+        glDepthMask(GL_TRUE);
+    } else {
+        for (size_t i = first; i < sectors[first].subtreeEnd; ++i) {
+            DrawSector(sectors[i], true);
+        }
+    }
+}
+
+DirectoryNode* OpenGLRadialRenderer::HitTest(DirectoryNode& root, double radius, double angle)
+{
+    Prepare(root);
+    return layout_.HitTest(radius, angle);
 }

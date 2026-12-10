@@ -1,5 +1,5 @@
 # Run from an interactive Windows desktop with both x64 configurations built.
-# Keep the TreePie window unobscured while the test samples the second ring.
+# Keep the TreePie window unobscured. The hover check briefly moves and restores the pointer.
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot
 $testRoot = (Resolve-Path (Join-Path $repo 'Debug')).Path
@@ -31,12 +31,18 @@ public class WatchSmoke {
   }
   [DllImport("user32", SetLastError=true)] public static extern IntPtr SendMessageTimeout(IntPtr w,uint m,IntPtr a,IntPtr b,uint flags,uint timeout,out IntPtr result);
   [DllImport("user32")] public static extern bool PostMessage(IntPtr w,uint m,IntPtr a,IntPtr b);
+  [DllImport("user32")] public static extern bool UpdateWindow(IntPtr window);
+  [DllImport("dwmapi")] static extern int DwmFlush();
   [DllImport("user32",CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr w,System.Text.StringBuilder name,int length);
   public static bool IsChartWindow(IntPtr window) {
     var name=new System.Text.StringBuilder(128);
     return GetClassName(window,name,name.Capacity)>0 && name.ToString()=="TreePie";
   }
   [StructLayout(LayoutKind.Sequential)] struct Rect { public int left,top,right,bottom; }
+  [StructLayout(LayoutKind.Sequential)] struct Point { public int x,y; }
+  [DllImport("user32")] static extern bool ClientToScreen(IntPtr w,ref Point point);
+  [DllImport("user32")] static extern bool GetCursorPos(out Point point);
+  [DllImport("user32")] static extern bool SetCursorPos(int x,int y);
   [DllImport("user32")] static extern bool GetClientRect(IntPtr w,out Rect rect);
   [DllImport("user32")] static extern IntPtr GetDC(IntPtr w);
   [DllImport("user32")] static extern int ReleaseDC(IntPtr w,IntPtr dc);
@@ -59,6 +65,44 @@ public class WatchSmoke {
     int count=0;
     for (int i=0;i<a.Length;i++) if (a[i]!=b[i]) count++;
     return count;
+  }
+  public static void CheckHoverAndZoom(IntPtr window) {
+    Rect rect;
+    GetClientRect(window,out rect);
+    int radius=Math.Min(rect.right,rect.bottom)/11;
+    int centerX=rect.right/2, centerY=rect.bottom/2;
+    // Inside the first large child of this fixture, clockwise from twelve o'clock.
+    var child=new IntPtr(((centerY-radius*3/4)<<16) | (centerX+radius/2));
+    var center=new IntPtr((centerY<<16) | centerX);
+    Action<uint,IntPtr> send=(message,position)=> {
+      IntPtr reply;
+      if (SendMessageTimeout(window,message,IntPtr.Zero,position,2,2000,out reply)==IntPtr.Zero)
+        throw new Exception("Chart interaction timed out");
+      UpdateWindow(window);
+      DwmFlush();
+    };
+    Point origin=new Point(),previous;
+    ClientToScreen(window,ref origin);
+    GetCursorPos(out previous);
+    Action<IntPtr> move=position=> {
+      int packed=position.ToInt32();
+      SetCursorPos(origin.x+(packed&65535),origin.y+(packed>>16));
+      Thread.Sleep(120);
+      send(0x200,position);
+    };
+    try {
+      move(IntPtr.Zero);
+      var baseline=SampleChart(window);
+      move(child);
+      int highlighted=Difference(baseline,SampleChart(window));
+      if (highlighted<10) throw new Exception("Sector did not highlight: "+highlighted+" samples changed");
+      move(IntPtr.Zero);
+      if (Difference(baseline,SampleChart(window))>3) throw new Exception("Highlight did not clear");
+      send(0x203,child);
+      if (Difference(baseline,SampleChart(window))<10) throw new Exception("Double-click did not zoom");
+      send(0x203,center);
+      if (Difference(baseline,SampleChart(window))>3) throw new Exception("Root chart was not restored");
+    } finally { SetCursorPos(previous.x,previous.y); }
   }
   public static Task<int> Churn(string folder) {
     return Task.Run(()=> {
@@ -118,6 +162,7 @@ function Test-Watcher($configuration, $fixture, [bool]$busy) {
 
 function Test-QuietRefresh($configuration, $fixture, $window) {
     Start-Sleep -Milliseconds 500
+    [WatchSmoke]::CheckHoverAndZoom($window)
     $before = [WatchSmoke]::SampleChart($window)
     $payload = Join-Path $fixture 'module-1/large.bin'
     [IO.File]::WriteAllBytes($payload, [byte[]]::new(1048576))

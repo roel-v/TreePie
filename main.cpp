@@ -12,9 +12,9 @@ Copyright (c) 2001/2009, Marco Borgna (mailto:borgna.marco@gmail.com)
 */
 
 #include <windows.h>
+#include <windowsx.h>
 #include <shellapi.h>
 #include <GL/gl.h>
-#include <GL/glu.h>
 
 #include <commctrl.h>
 #include <stdio.h>
@@ -27,7 +27,6 @@ Copyright (c) 2001/2009, Marco Borgna (mailto:borgna.marco@gmail.com)
 #include "OpenGLScene.h"
 #include "OpenGLView.h"
 #include "PathUtils.h"
-#include "RadialLayout.h"
 #include "ScanCoordinator.h"
 #include "TreePieApp.h"
 #include "Utf8.h"
@@ -305,6 +304,7 @@ void HandleWatcherBatch(WatcherEventBatch& batch)
         MarkSchedulerUncertainDirty();
         g_app.refreshScheduler.Reset(g_app.window.hWnd);
         g_app.scanStatus = L"Filesystem watch stopped; press F5 to rescan.";
+        g_app.radialRenderer.Invalidate();
         InvalidateRect(g_app.window.hWnd, nullptr, FALSE);
         return;
     }
@@ -372,6 +372,7 @@ void HandleWatcherBatch(WatcherEventBatch& batch)
     }
 
     if (markedCount > 0 || uncertain) {
+        g_app.radialRenderer.Invalidate();
         if (g_app.refreshScheduler.State() == RefreshSchedulerState::Cooldown) {
             SetWatcherStatus(WatcherStatus::Cooldown);
             g_app.scanStatus = L"Filesystem churn detected; refresh cooldown active.";
@@ -505,6 +506,7 @@ bool ApplyKnownDirectoryDelete(DirectoryNode* targetDirectory,
     }
 
     const INT64 removedSize = targetDirectory->Size();
+    g_app.radialRenderer.Invalidate();
     if (!g_app.directoryModel.RemoveSubtree(*targetDirectory)) {
         return StartFullScan();
     }
@@ -529,6 +531,7 @@ bool ApplyKnownDirectoryDeleteFromPath(const std::wstring& path)
 
 void PublishScanResult(ScanResult& result)
 {
+    g_app.radialRenderer.Invalidate();
     if (result.kind == ScanRequestKind::Subtree) {
         if (result.targetMissing || !result.root) {
             DirectoryNode* target = FindIndexedDirectory(result.targetPath);
@@ -775,45 +778,30 @@ void manage_WM_SIZE(HWND hWnd, WPARAM wParam, LPARAM lParam)
     drawScene();
 }
 
-void manage_WM_LBUTTONDOWN(HWND hWnd, WPARAM wParam, LPARAM lParam)
+bool UpdateHover(HWND window, LPARAM position)
 {
-
-    double nAngle, nX, nY, Dummy;
     RECT rect;
-    GLdouble mp[16], mw[16];
-    GLint vw[4];
-
-    GetClientRect(hWnd, &rect);
-
-    // calcolo nX e ny rispetto al centro
-    nX = (double)LOWORD(lParam);
-    nY = (double)HIWORD(lParam);
-
-    glGetDoublev(GL_MODELVIEW_MATRIX, mw);
-    glGetDoublev(GL_PROJECTION_MATRIX, mp);
-    glGetIntegerv(GL_VIEWPORT, vw);
-
-    // punti nella view !
-    gluUnProject(nX, nY, 0.0f, mw, mp, vw, &nX, &nY, &Dummy);
-
-    // angolo
-    nAngle = 360 - ((atan2(nX, nY) + pi) / (2 * pi)) * 360.0;
-
-    DirectoryNode* icFound;
-
-    g_app.foundDirectory = 0;
-    // cerco nella lista distanza e angolo
-    if (RadialLayout::FindByPolar(*g_app.currentDirectory, sqrt(nX * nX + nY * nY), nAngle, &icFound) >= 0) {
-        gluUnProject(0., 30., 0.0f, mw, mp, vw, &nX, &nY, &Dummy);
-
-        g_app.foundDirectory = icFound;
-
-        drawScene();
-    } else {
-        /*	char sbuffer[2000];
-        sprintf(sbuffer,"%f %f nAngle %f %s ",nX,nY,nAngle," ok");
-        SendMessage(g_app.window.hStatusWnd, SB_SETTEXT, (WPARAM) 0,(LPARAM) sbuffer);*/
+    GetClientRect(window, &rect);
+    if (!rect.right || !rect.bottom || !g_app.currentDirectory) {
+        return false;
     }
+    const double unitsPerPixel = g_app.projectionWidth / rect.right;
+    const double x = (GET_X_LPARAM(position) - rect.right * 0.5) * unitsPerPixel;
+    const double y = (rect.bottom * 0.5 - GET_Y_LPARAM(position)) * unitsPerPixel;
+    double angle = atan2(x, y) * 180.0 / pi;
+    if (angle < 0.0) {
+        angle += 360.0;
+    }
+    DirectoryNode* hit = g_app.radialRenderer.HitTest(*g_app.currentDirectory, sqrt(x * x + y * y), angle);
+    if (hit == g_app.foundDirectory) {
+        return false;
+    }
+    if (!g_app.foundDirectory && hit) {
+        TRACKMOUSEEVENT tracking = {sizeof(tracking), TME_LEAVE, window, 0};
+        TrackMouseEvent(&tracking);
+    }
+    g_app.foundDirectory = hit;
+    return true;
 }
 
 void startup()
@@ -838,7 +826,9 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 
     case WM_RBUTTONDOWN:
         if (g_app.created) {
-            manage_WM_LBUTTONDOWN(hWnd, wParam, lParam);
+            if (UpdateHover(hWnd, lParam)) {
+                drawScene();
+            }
             if (g_app.foundDirectory) {
                 const std::wstring directory = g_app.foundDirectory->FullPath();
                 ShellExecuteW(hWnd, L"explore", directory.c_str(), NULL, NULL, SW_SHOWNORMAL);
@@ -879,6 +869,7 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
         break;
 
     case WM_SIZE:
+        g_app.radialRenderer.Resize();
         if (IsScanning() && !g_app.created) {
             RECT rect;
             GetClientRect(hWnd, &rect);
@@ -890,25 +881,16 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
         break;
 
     case WM_CLOSE:
-        StopActiveWatcher();
-        SupersedeActiveScan();
-        if (g_app.window.hRC) {
-            wglDeleteContext(g_app.window.hRC);
-        }
-        if (g_app.window.hDC) {
-            ReleaseDC(hWnd, g_app.window.hDC);
-        }
-        g_app.window.hRC = 0;
-        g_app.window.hDC = 0;
-
         DestroyWindow(hWnd);
         break;
 
     case WM_DESTROY:
         StopActiveWatcher();
         SupersedeActiveScan();
+        g_app.radialRenderer.Release();
         ShutdownOpenGLView();
         if (g_app.window.hRC) {
+            wglMakeCurrent(nullptr, nullptr);
             wglDeleteContext(g_app.window.hRC);
         }
         if (g_app.window.hDC) {
@@ -918,14 +900,9 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
         PostQuitMessage(0);
         break;
 
-        /*case WM_LBUTTONDOWN:
-        manage_WM_LBUTTONDOWN(hWnd,wParam, lParam);
-
-        break;*/
-
     case WM_LBUTTONDBLCLK:
         if (g_app.created) {
-            manage_WM_LBUTTONDOWN(hWnd, wParam, lParam);
+            UpdateHover(hWnd, lParam);
 
             if (g_app.foundDirectory && g_app.foundDirectory->Step() != 1) {
                 g_app.currentDirectory = g_app.foundDirectory;
@@ -941,8 +918,14 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
         break;
 
     case WM_MOUSEMOVE:
-        if (g_app.created) {
-            manage_WM_LBUTTONDOWN(hWnd, wParam, lParam);
+        if (g_app.created && UpdateHover(hWnd, lParam)) {
+            InvalidateRect(hWnd, nullptr, FALSE);
+        }
+        break;
+    case WM_MOUSELEAVE:
+        if (g_app.foundDirectory) {
+            g_app.foundDirectory = nullptr;
+            InvalidateRect(hWnd, nullptr, FALSE);
         }
         break;
     case WM_KEYDOWN:
@@ -973,6 +956,7 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
                         MarkDirectoryDirectDirty(targetDirectory);
                     }
                     g_app.scanStatus = L"Marked cached directory stale.";
+                    g_app.radialRenderer.Invalidate();
                     drawScene();
                 }
                 break;
@@ -985,6 +969,7 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
                 if (targetDirectory) {
                     ClearDirtySubtree(targetDirectory);
                     g_app.scanStatus = L"Cleared cached stale state.";
+                    g_app.radialRenderer.Invalidate();
                     drawScene();
                 }
                 break;

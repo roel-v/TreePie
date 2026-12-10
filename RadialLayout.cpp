@@ -2,79 +2,69 @@
 
 #include "DirectoryNode.h"
 
-#include <math.h>
+#include <algorithm>
+#include <cmath>
 
-namespace {
-const double kRadius = 0.4;
+void RadialLayout::Build(DirectoryNode& root)
+{
+    sectors_.clear();
+    rings_.clear();
+    AddSector(root, 0.0, 360.0, 0);
 }
 
-double RadialLayout::Paint(DirectoryNode& node, DirectoryRenderer& renderer, double sweepAngle, double startAngle,
-                           int step, INT64 parentSize, bool lit)
+void RadialLayout::AddSector(DirectoryNode& node, double start, double sweep, size_t depth)
 {
-    if (step != 1) {
-        if (parentSize == 0) {
-            sweepAngle = 0.0;
-        } else {
-            sweepAngle = static_cast<double>(node.Size()) * sweepAngle / parentSize;
+    const size_t index = sectors_.size();
+    if (depth == rings_.size()) {
+        rings_.emplace_back();
+    }
+    const double scale = std::pow(1.1, -static_cast<double>(depth));
+    const double inner = 4.0 * (1.0 - scale);
+    const double outer = 4.0 * (1.0 - scale / 1.1);
+    node.SetLayout(start, sweep, static_cast<int>(depth + 1));
+    rings_[depth].push_back(index);
+    sectors_.push_back({&node, start, sweep, inner, outer, 0});
+
+    double childStart = start;
+    for (size_t i = 0; i < node.ChildCount() && node.Size() > 0; ++i) {
+        DirectoryNode& child = *node.ChildAt(i);
+        const double childSweep = sweep * static_cast<double>(child.Size()) / node.Size();
+        if (childSweep > 0.1) {
+            AddSector(child, childStart, childSweep, depth + 1);
+        }
+        childStart += childSweep;
+    }
+    sectors_[index].subtreeEnd = sectors_.size();
+}
+
+DirectoryNode* RadialLayout::HitTest(double radius, double angle) const
+{
+    for (const auto& ring : rings_) {
+        if (radius > sectors_[ring.front()].outerRadius) {
+            continue;
+        }
+        auto hit = std::lower_bound(ring.begin(), ring.end(), angle, [&](size_t i, double a) {
+            return sectors_[i].startAngle + sectors_[i].sweepAngle < a;
+        });
+        if (hit != ring.end() && sectors_[*hit].startAngle <= angle) {
+            return sectors_[*hit].node;
+        }
+        break;
+    }
+    return nullptr;
+}
+
+size_t RadialLayout::IndexOf(const DirectoryNode& node) const
+{
+    const size_t depth = static_cast<size_t>(node.Step() - 1);
+    if (depth < rings_.size()) {
+        const auto& ring = rings_[depth];
+        auto it = std::lower_bound(ring.begin(), ring.end(), node.StartAngle(), [&](size_t i, double a) {
+            return sectors_[i].startAngle < a;
+        });
+        if (it != ring.end() && sectors_[*it].node == &node) {
+            return *it;
         }
     }
-
-    node.SetLayout(startAngle, sweepAngle, step);
-
-    double startRadius;
-    double radius;
-    GetRangeFromStep(step, startRadius, radius);
-
-    if (fabs(sweepAngle) > 0.1) {
-        renderer.DrawSector(node, startAngle, sweepAngle, startRadius, radius, lit);
-    }
-
-    const int childStep = step + 1;
-    double childStartAngle = startAngle;
-    for (size_t index = 0; index < node.ChildCount(); ++index) {
-        childStartAngle +=
-            Paint(*node.ChildAt(index), renderer, sweepAngle, childStartAngle, childStep, node.Size(), lit);
-    }
-
-    return sweepAngle;
-}
-
-double RadialLayout::Repaint(DirectoryNode& node, DirectoryRenderer& renderer, bool lit)
-{
-    return Paint(node, renderer, node.SweepAngle(), node.StartAngle(), node.Step(), node.Size(), lit);
-}
-
-int RadialLayout::FindByPolar(DirectoryNode& node, double radius, double angle, DirectoryNode** found)
-{
-    if ((angle < node.StartAngle()) || (angle > node.StartAngle() + node.SweepAngle())) {
-        return -1;
-    }
-
-    double startRadius;
-    double endRadius;
-    GetRangeFromStep(node.Step(), startRadius, endRadius);
-    if ((radius >= startRadius) && (radius <= endRadius)) {
-        *found = &node;
-        return 1;
-    }
-
-    for (size_t index = 0; index < node.ChildCount(); ++index) {
-        if (FindByPolar(*node.ChildAt(index), radius, angle, found) > 0) {
-            return 1;
-        }
-    }
-
-    return -2;
-}
-
-void RadialLayout::GetRangeFromStep(int step, double& startRadius, double& radius)
-{
-    startRadius = 0.0;
-    radius = 0.0;
-    for (int j = 1; j < step; j++) {
-        startRadius += (1 / pow(1.1, j));
-    }
-
-    startRadius = startRadius * kRadius;
-    radius = startRadius + (1 / pow(1.1, step)) * kRadius;
+    return sectors_.size();
 }

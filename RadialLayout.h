@@ -1,25 +1,27 @@
 #pragma once
 
-#include <windows.h>
+#include <vector>
 
 class DirectoryNode;
 
-class DirectoryRenderer {
-public:
-    virtual ~DirectoryRenderer()
-    {
-    }
-    virtual void DrawSector(DirectoryNode& node, double startAngle, double sweepAngle, double startRadius,
-                            double radius, bool lit) = 0;
-};
-
 class RadialLayout {
 public:
-    static double Paint(DirectoryNode& node, DirectoryRenderer& renderer, double sweepAngle, double startAngle,
-                        int step, INT64 parentSize, bool lit);
-    static double Repaint(DirectoryNode& node, DirectoryRenderer& renderer, bool lit);
-    static int FindByPolar(DirectoryNode& node, double radius, double angle, DirectoryNode** found);
+    struct Sector {
+        DirectoryNode* node;
+        double startAngle;
+        double sweepAngle;
+        double innerRadius;
+        double outerRadius;
+        size_t subtreeEnd;
+    };
+
+    void Build(DirectoryNode& root);
+    const std::vector<Sector>& Sectors() const { return sectors_; }
+    DirectoryNode* HitTest(double radius, double angle) const;
+    size_t IndexOf(const DirectoryNode& node) const;
 
 private:
-    static void GetRangeFromStep(int step, double& startRadius, double& radius);
+    void AddSector(DirectoryNode& node, double start, double sweep, size_t depth);
+    std::vector<Sector> sectors_; // Preorder keeps every visible subtree contiguous.
+    std::vector<std::vector<size_t>> rings_; // Each ring is ordered clockwise.
 };
