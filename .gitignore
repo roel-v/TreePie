@@ -5,6 +5,7 @@ AGENTS.md
 
 Debug/
 Release/
+/x64/
 scanner-benchmark-binaries/
 
 __pycache__/
