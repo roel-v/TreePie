@@ -55,11 +55,16 @@ public class WatchSmoke {
     try {
       for (int angle=0;angle<360;angle+=3) {
         double rad=angle*Math.PI/180;
-        int radius=Math.Min(r.right,r.bottom)/11;
+        int radius=ChildRingRadius(r);
         colors[angle/3]=GetPixel(dc,r.right/2+(int)(radius*Math.Cos(rad)),r.bottom/2+(int)(radius*Math.Sin(rad)));
       }
     } finally { ReleaseDC(window,dc); }
     return colors;
+  }
+  // The fixture has one child level. Sample between its 0.76 and 2.45 chart-unit radii.
+  static int ChildRingRadius(Rect rect) {
+    double scale=Math.Min(Math.Min(rect.right,rect.bottom)/6.0, Math.Max(1,rect.bottom*0.5-52)/2.45);
+    return (int)(1.6*scale);
   }
   public static int Difference(uint[] a,uint[] b) {
     int count=0;
@@ -69,7 +74,7 @@ public class WatchSmoke {
   public static void CheckHoverAndZoom(IntPtr window) {
     Rect rect;
     GetClientRect(window,out rect);
-    int radius=Math.Min(rect.right,rect.bottom)/11;
+    int radius=ChildRingRadius(rect);
     int centerX=rect.right/2, centerY=rect.bottom/2;
     // Inside the first large child of this fixture, clockwise from twelve o'clock.
     var child=new IntPtr(((centerY-radius*3/4)<<16) | (centerX+radius/2));

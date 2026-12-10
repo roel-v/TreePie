@@ -7,12 +7,10 @@
 
 class OpenGLRadialRenderer {
 public:
-    OpenGLRadialRenderer();
 
-    void SetWindow(HWND window);
-    void StatusMessage(DirectoryNode& node, const char* message, const char* centerMessage);
     void Invalidate() { root_ = nullptr; }
     void Resize() { viewportWidth_ = 0; }
+    static COLORREF Swatch(const DirectoryNode& node);
     void Release();
     void DrawChart(DirectoryNode& root);
     void Highlight(const DirectoryNode& node);
@@ -30,5 +28,4 @@ private:
     int viewportHeight_ = 0;
     int textureWidth_ = 0;
     int textureHeight_ = 0;
-    HWND window_;
 };

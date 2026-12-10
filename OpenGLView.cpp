@@ -1,3 +1,4 @@
+#include "ChartMetrics.h"
 #include "OpenGLView.h"
 
 #include "OpenGLText.h"
@@ -12,7 +13,7 @@ BOOL SetupOpenGLPixelFormat(HDC deviceContext)
     pixelFormatDescriptor.dwFlags = PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER;
     pixelFormatDescriptor.dwLayerMask = PFD_MAIN_PLANE;
     pixelFormatDescriptor.iPixelType = PFD_TYPE_RGBA;
-    pixelFormatDescriptor.cColorBits = 8;
+    pixelFormatDescriptor.cColorBits = 32;
     pixelFormatDescriptor.cDepthBits = 16;
     pixelFormatDescriptor.cAccumBits = 0;
     pixelFormatDescriptor.cStencilBits = 0;
@@ -34,19 +35,12 @@ BOOL SetupOpenGLPixelFormat(HDC deviceContext)
 void ResizeOpenGLViewport(GLsizei x, GLsizei y, GLsizei width, GLsizei height, double& projectionWidth)
 {
     glViewport(x, y, width, height);
-    if (width > height) {
-        const GLfloat aspect = static_cast<GLfloat>(width) / height;
-        projectionWidth = 6.0 * aspect;
-        glMatrixMode(GL_PROJECTION);
-        glLoadIdentity();
-        gluOrtho2D(-3.0 * aspect, 3.0 * aspect, -3.0, 3.0);
-    } else {
-        const GLfloat aspect = static_cast<GLfloat>(height) / width;
-        projectionWidth = 6.0;
-        glMatrixMode(GL_PROJECTION);
-        glLoadIdentity();
-        gluOrtho2D(-3.0, 3.0, -3.0 * aspect, 3.0 * aspect);
-    }
+    if (!width || !height) return;
+    const double scale = ChartMetrics::PixelsPerUnit(width, height);
+    projectionWidth = width / scale;
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    gluOrtho2D(-projectionWidth / 2, projectionWidth / 2, -height / (2 * scale), height / (2 * scale));
     glMatrixMode(GL_MODELVIEW);
 }
 
@@ -55,10 +49,10 @@ void InitializeOpenGLView(HDC deviceContext)
     glClearColor(.9f, .9f, .9f, 1.f);
     glClearDepth(1.0);
     glEnable(GL_DEPTH_TEST);
-    BuildTreePieFont(deviceContext);
+    TreePieUI::Initialize();
 }
 
 void ShutdownOpenGLView()
 {
-    KillTreePieFont();
+    TreePieUI::Shutdown();
 }

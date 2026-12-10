@@ -11,6 +11,7 @@ Windows message loop and obj creation
 Copyright (c) 2001/2009, Marco Borgna (mailto:borgna.marco@gmail.com)
 */
 
+#include "ChartMetrics.h"
 #include <windows.h>
 #include <windowsx.h>
 #include <shellapi.h>
@@ -48,8 +49,8 @@ WCHAR szAppName[] = L"TreePie";
 #define RED_INDEX 13
 #define GREEN_INDEX 14
 #define BLUE_INDEX 16
-#define WIDTH 600
-#define HEIGHT 400
+#define WIDTH 800
+#define HEIGHT 700
 #define WM_COMPLETE (WM_USER + 0)
 #define TIMER_WATCHER_BATCH 2
 #define TIMER_STARTUP_PROGRESS 3
@@ -602,13 +603,7 @@ void PublishScanResult(ScanResult& result)
 
 std::wstring CurrentStatusText()
 {
-    DirectoryNode* currentDirectory = g_app.currentDirectory ? g_app.currentDirectory : RootDirectory();
-    std::wstring status = L"current root: '";
-    if (currentDirectory) {
-        status += currentDirectory->FullPath();
-    }
-    status += L"'";
-
+    std::wstring status;
     AppendStatusPart(status, g_app.scanStatus);
     AppendStatusPart(status, WatcherStatusText());
     AppendStatusPart(status, SchedulerStatusText());
@@ -659,7 +654,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR lpCmdLin
     }
 
     // creo la finestre
-    g_app.window.hWnd = CreateWindowW(szAppName, L"TreePie - http://treepie.sf.net",
+    g_app.window.hWnd = CreateWindowW(szAppName, L"TreePie",
                             WS_OVERLAPPEDWINDOW | WS_CLIPSIBLINGS | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT,
                             WIDTH, HEIGHT, NULL, NULL, hInstance, NULL);
 
@@ -667,7 +662,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR lpCmdLin
     if (!g_app.window.hWnd) {
         return FALSE;
     }
-    g_app.radialRenderer.SetWindow(g_app.window.hWnd);
+
 
     SendMessage(g_app.window.hWnd, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(hLargeIcon));
     SendMessage(g_app.window.hWnd, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(hSmallIcon));
@@ -678,7 +673,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR lpCmdLin
     if (!startupRoot.root.empty()) {
         g_app.window.commandLine = startupRoot.root;
     } else if (startupRoot.shouldOpenPicker) {
-        CBrowseForFolder sb(g_app.window.hWnd, 0, L"TreePie.sf.net:\n Choose a folder or a drive to scan:");
+        CBrowseForFolder sb(g_app.window.hWnd, 0, L"Choose a folder or drive to scan");
         sb.SetFlags(BIF_RETURNONLYFSDIRS | BIF_STATUSTEXT);
         sb.SetSelection(std::wstring());
         if (sb.SelectFolder()) {
@@ -792,7 +787,9 @@ bool UpdateHover(HWND window, LPARAM position)
     if (angle < 0.0) {
         angle += 360.0;
     }
-    DirectoryNode* hit = g_app.radialRenderer.HitTest(*g_app.currentDirectory, sqrt(x * x + y * y), angle);
+    const bool overChrome = GET_Y_LPARAM(position) >= rect.bottom - ChartMetrics::inspectorHeight ||
+        (g_app.currentDirectory->Parent() && GET_X_LPARAM(position) < ChartMetrics::parentWidth && GET_Y_LPARAM(position) < ChartMetrics::parentHeight);
+    DirectoryNode* hit = overChrome ? nullptr : g_app.radialRenderer.HitTest(*g_app.currentDirectory, sqrt(x * x + y * y), angle);
     if (hit == g_app.foundDirectory) {
         return false;
     }
@@ -898,6 +895,16 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
         }
 
         PostQuitMessage(0);
+        break;
+
+    case WM_LBUTTONUP:
+        if (g_app.created && g_app.currentDirectory && g_app.currentDirectory->Parent() &&
+            GET_X_LPARAM(lParam) >= 0 && GET_X_LPARAM(lParam) < ChartMetrics::parentWidth &&
+            GET_Y_LPARAM(lParam) >= 0 && GET_Y_LPARAM(lParam) < ChartMetrics::parentHeight) {
+            g_app.currentDirectory = g_app.currentDirectory->Parent();
+            g_app.foundDirectory = nullptr;
+            drawScene();
+        }
         break;
 
     case WM_LBUTTONDBLCLK:

@@ -1,3 +1,4 @@
+#include "ChartMetrics.h"
 #include "RadialLayout.h"
 
 #include "DirectoryNode.h"
@@ -10,6 +11,19 @@ void RadialLayout::Build(DirectoryNode& root)
     sectors_.clear();
     rings_.clear();
     AddSector(root, 0.0, 360.0, 0);
+    // Lay out the visible levels between the centre label and the inspector.
+    const double hub = ChartMetrics::hubRadius;
+    const double span = ChartMetrics::outerRadius - hub;
+    const double total = 1.0 - std::pow(0.82, static_cast<double>(rings_.size() - 1));
+    double inner = 0;
+    for (size_t depth = 0; depth < rings_.size(); ++depth) {
+        const double outer = depth ? hub + span * (1.0 - std::pow(0.82, static_cast<double>(depth))) / total : hub;
+        for (auto index : rings_[depth]) {
+            sectors_[index].innerRadius = inner;
+            sectors_[index].outerRadius = outer;
+        }
+        inner = outer;
+    }
 }
 
 void RadialLayout::AddSector(DirectoryNode& node, double start, double sweep, size_t depth)
@@ -18,12 +32,9 @@ void RadialLayout::AddSector(DirectoryNode& node, double start, double sweep, si
     if (depth == rings_.size()) {
         rings_.emplace_back();
     }
-    const double scale = std::pow(1.1, -static_cast<double>(depth));
-    const double inner = 4.0 * (1.0 - scale);
-    const double outer = 4.0 * (1.0 - scale / 1.1);
     node.SetLayout(start, sweep, static_cast<int>(depth + 1));
     rings_[depth].push_back(index);
-    sectors_.push_back({&node, start, sweep, inner, outer, 0});
+    sectors_.push_back({&node, start, sweep, 0, 0, 0});
 
     double childStart = start;
     for (size_t i = 0; i < node.ChildCount() && node.Size() > 0; ++i) {
@@ -59,9 +70,8 @@ size_t RadialLayout::IndexOf(const DirectoryNode& node) const
     const size_t depth = static_cast<size_t>(node.Step() - 1);
     if (depth < rings_.size()) {
         const auto& ring = rings_[depth];
-        auto it = std::lower_bound(ring.begin(), ring.end(), node.StartAngle(), [&](size_t i, double a) {
-            return sectors_[i].startAngle < a;
-        });
+        auto it = std::lower_bound(ring.begin(), ring.end(), node.StartAngle(),
+                                   [&](size_t i, double a) { return sectors_[i].startAngle < a; });
         if (it != ring.end() && sectors_[*it].node == &node) {
             return *it;
         }

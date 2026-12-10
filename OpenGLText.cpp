@@ -1,111 +1,75 @@
 #include "OpenGLText.h"
+#include <GL/gl.h>
+#include <algorithm>
 
-#include "Utf8.h"
+namespace TreePieUI {
+using namespace Gdiplus;
+static ULONG_PTR token;
 
-#include <cstdarg>
-#include <cstdio>
-#include <cstring>
-#include <string>
-
-namespace {
-GLuint g_fontBase = 0;
-GLuint g_startupFontBase = 0;
-constexpr int startupFontHeight = 18;
-
-HFONT CreateTreePieFont(int height)
+void Initialize()
 {
-    return CreateFontW(-height, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, ANSI_CHARSET, OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS,
-                       ANTIALIASED_QUALITY, FF_DONTCARE | DEFAULT_PITCH, L"Arial");
+    GdiplusStartupInput input;
+    GdiplusStartup(&token, &input, nullptr);
 }
 
-int MeasureTextWidth(HDC deviceContext, const char* text)
+void Shutdown()
 {
-    SIZE size = {0, 0};
-    HFONT font = CreateTreePieFont(startupFontHeight);
-    HFONT oldfont = static_cast<HFONT>(SelectObject(deviceContext, font));
-
-    const std::wstring wideText = U2W(text);
-    GetTextExtentPoint32W(deviceContext, wideText.c_str(), static_cast<int>(wideText.size()), &size);
-
-    SelectObject(deviceContext, oldfont);
-    DeleteObject(font);
-    return size.cx;
-}
-
-GLfloat CenteredRasterX(HDC deviceContext, double projectionWidth, const char* text)
-{
-    GLint viewport[4];
-    glGetIntegerv(GL_VIEWPORT, viewport);
-    if (viewport[2] <= 0) {
-        return 0.0f;
+    if (token) {
+        GdiplusShutdown(token);
     }
-
-    const double textWidth = MeasureTextWidth(deviceContext, text) * projectionWidth / viewport[2];
-    return static_cast<GLfloat>(-textWidth / 2.0);
-}
-GLuint BuildFontLists(HDC deviceContext, int height)
-{
-    HFONT font = CreateTreePieFont(height);
-    HFONT oldfont = static_cast<HFONT>(SelectObject(deviceContext, font));
-
-    GLuint base = glGenLists(96);
-    if (base && !wglUseFontBitmaps(deviceContext, 32, 96, base)) {
-        glDeleteLists(base, 96);
-        base = 0;
-    }
-
-    SelectObject(deviceContext, oldfont);
-    DeleteObject(font);
-    return base;
+    token = 0;
 }
 
-void DrawText(GLuint base, const char* text)
+void Label(Graphics& graphics, const std::wstring& text, RectF bounds, float pixels, Color color,
+           StringAlignment alignment, bool semibold)
 {
-    if (base) {
-        glPushAttrib(GL_LIST_BIT);
-        glListBase(base - 32);
-        glCallLists(static_cast<GLsizei>(strlen(text)), GL_UNSIGNED_BYTE, text);
-        glPopAttrib();
-    }
-}
-} // namespace
-
-void BuildTreePieFont(HDC deviceContext)
-{
-    g_fontBase = BuildFontLists(deviceContext, 12);
-    g_startupFontBase = BuildFontLists(deviceContext, startupFontHeight);
-}
-
-void KillTreePieFont()
-{
-    if (g_startupFontBase) {
-        glDeleteLists(g_startupFontBase, 96);
-        g_startupFontBase = 0;
-    }
-    if (g_fontBase != 0) {
-        glDeleteLists(g_fontBase, 96);
-        g_fontBase = 0;
-    }
-}
-
-void glPrint(const char* fmt, ...)
-{
-    char text[256];
-    va_list ap;
-
-    if (fmt == NULL || g_fontBase == 0) {
+    if (bounds.Width <= 0 || bounds.Height <= 0 || text.empty()) {
         return;
     }
-
-    va_start(ap, fmt);
-    vsnprintf(text, sizeof(text), fmt, ap);
-    va_end(ap);
-
-    DrawText(g_fontBase, text);
+    Font font(semibold ? L"Segoe UI Semibold" : L"Segoe UI", pixels, FontStyleRegular, UnitPixel);
+    SolidBrush brush(color);
+    StringFormat format;
+    format.SetAlignment(alignment);
+    format.SetLineAlignment(StringAlignmentCenter);
+    format.SetFormatFlags(StringFormatFlagsNoWrap);
+    format.SetTrimming(StringTrimmingEllipsisCharacter);
+    graphics.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
+    graphics.DrawString(text.c_str(), static_cast<INT>(text.size()), &font, bounds, &format, &brush);
 }
 
-void glPrintCentered(HDC deviceContext, double projectionWidth, float y, const char* text)
+// Blend the premultiplied GDI+ surface into the existing double-buffered GL frame.
+void Composite(Bitmap& bitmap, int left, int top, int width, int height)
 {
-    glRasterPos2f(CenteredRasterX(deviceContext, projectionWidth, text), y);
-    DrawText(g_startupFontBase, text);
+    Rect rect(0, 0, bitmap.GetWidth(), bitmap.GetHeight());
+    BitmapData data{};
+    if (bitmap.LockBits(&rect, ImageLockModeRead | ImageLockModeWrite, PixelFormat32bppPARGB, &data) != Ok) {
+        return;
+    }
+    for (int y = 0; y < rect.Height; ++y) {
+        auto row = static_cast<BYTE*>(data.Scan0) + y * data.Stride;
+        for (int x = 0; x < rect.Width; ++x) {
+            std::swap(row[4 * x], row[4 * x + 2]);
+        }
+    }
+    glPushAttrib(GL_ENABLE_BIT | GL_PIXEL_MODE_BIT | GL_COLOR_BUFFER_BIT | GL_CURRENT_BIT);
+    glDisable(GL_DEPTH_TEST);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    glMatrixMode(GL_PROJECTION);
+    glPushMatrix();
+    glLoadIdentity();
+    glOrtho(0, width, height, 0, -1, 1);
+    glMatrixMode(GL_MODELVIEW);
+    glPushMatrix();
+    glLoadIdentity();
+    glRasterPos2i(left, top);
+    glPixelZoom(1, -1);
+    glDrawPixels(rect.Width, rect.Height, GL_RGBA, GL_UNSIGNED_BYTE, data.Scan0);
+    glPopMatrix();
+    glMatrixMode(GL_PROJECTION);
+    glPopMatrix();
+    glMatrixMode(GL_MODELVIEW);
+    glPopAttrib();
+    bitmap.UnlockBits(&data);
 }
+} // namespace TreePieUI
