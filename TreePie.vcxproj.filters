@@ -16,6 +16,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="CacheIdentity.cpp"><Filter>Source Files</Filter></ClCompile>
+    <ClCompile Include="SnapshotStore.cpp"><Filter>Source Files</Filter></ClCompile>
     <ClCompile Include="CommandLineOptions.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -81,6 +82,7 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="CacheIdentity.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="SnapshotStore.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="CommandLineOptions.h">
       <Filter>Header Files</Filter>
     </ClInclude>

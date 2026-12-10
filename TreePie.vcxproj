@@ -94,7 +94,7 @@
       <Culture>0x0410</Culture>
     </ResourceCompile>
     <Link>
-      <AdditionalDependencies>gdiplus.lib;comctl32.lib;opengl32.lib;glu32.lib;Shlwapi.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>sqlite3.lib;gdiplus.lib;comctl32.lib;opengl32.lib;glu32.lib;Shlwapi.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <OutputFile>.\Release/TreePie.exe</OutputFile>
       <SuppressStartupBanner>true</SuppressStartupBanner>
       <ProgramDatabaseFile>.\Release/TreePie.pdb</ProgramDatabaseFile>
@@ -132,7 +132,7 @@
       <Culture>0x0410</Culture>
     </ResourceCompile>
     <Link>
-      <AdditionalDependencies>gdiplus.lib;comctl32.lib;opengl32.lib;glu32.lib;Shlwapi.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>sqlite3.lib;gdiplus.lib;comctl32.lib;opengl32.lib;glu32.lib;Shlwapi.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <OutputFile>.\Debug/TreePie.exe</OutputFile>
       <SuppressStartupBanner>true</SuppressStartupBanner>
       <GenerateDebugInformation>true</GenerateDebugInformation>
@@ -145,6 +145,7 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="CacheIdentity.cpp" />
+    <ClCompile Include="SnapshotStore.cpp" />
     <ClCompile Include="CommandLineOptions.cpp" />
     <ClCompile Include="DirectoryModel.cpp" />
     <ClCompile Include="DirectoryNode.cpp" />
@@ -170,6 +171,7 @@
   <ItemGroup>
     <ClInclude Include="ChartMetrics.h" />
     <ClInclude Include="CacheIdentity.h" />
+    <ClInclude Include="SnapshotStore.h" />
     <ClInclude Include="CommandLineOptions.h" />
     <ClInclude Include="DirectoryModel.h" />
     <ClInclude Include="DirectoryNode.h" />

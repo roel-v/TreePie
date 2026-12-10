@@ -4,6 +4,7 @@
   "version-string": "0.1.0",
   "dependencies": [
     "boost-program-options",
+    "sqlite3",
     {
       "name": "imgui",
       "features": ["opengl2-binding", "win32-binding"]
