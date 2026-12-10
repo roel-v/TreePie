@@ -151,6 +151,8 @@
     <ClCompile Include="main.cpp" />
     <ClCompile Include="OpenGLRadialRenderer.cpp" />
     <ClCompile Include="OpenGLScene.cpp" />
+    <ClCompile Include="ReviewList.cpp" />
+    <ClCompile Include="ReviewPanel.cpp" />
     <ClCompile Include="OpenGLText.cpp" />
     <ClCompile Include="OpenGLView.cpp" />
     <ClCompile Include="PathUtils.cpp" />
@@ -173,6 +175,8 @@
     <ClInclude Include="main.h" />
     <ClInclude Include="OpenGLRadialRenderer.h" />
     <ClInclude Include="OpenGLScene.h" />
+    <ClInclude Include="ReviewList.h" />
+    <ClInclude Include="ReviewPanel.h" />
     <ClInclude Include="OpenGLText.h" />
     <ClInclude Include="OpenGLView.h" />
     <ClInclude Include="PathUtils.h" />

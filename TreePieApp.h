@@ -3,6 +3,7 @@
 #include "DirectoryModel.h"
 #include "OpenGLRadialRenderer.h"
 #include "RefreshScheduler.h"
+#include "ReviewPanel.h"
 #include "ScanCoordinator.h"
 #include "WatchCoordinator.h"
 #include "main.h"
@@ -19,6 +20,7 @@ public:
     DirectoryNode* foundDirectory;
     DirectoryNode* currentDirectory;
     OpenGLRadialRenderer radialRenderer;
+    ReviewPanel review;
     ScanCoordinator scanCoordinator;
     std::wstring scanStatus;
     WatchCoordinator watchCoordinator;

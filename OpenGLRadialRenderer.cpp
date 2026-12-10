@@ -1,4 +1,3 @@
-#include "ChartMetrics.h"
 #include "OpenGLRadialRenderer.h"
 
 #include "DirectoryNode.h"
@@ -14,6 +13,7 @@ namespace {
 struct RGB {
     int r, g, b;
 };
+constexpr RGB hoverColor{174, 34, 102};
 constexpr RGB palette[] = {{24, 126, 117}, {98, 129, 173}, {200, 149, 53},
                            {135, 150, 73}, {46, 143, 148}, {113, 123, 164}};
 
@@ -60,6 +60,98 @@ void ApplyDirtyTint(const DirectoryNode& node, int& r, int& g, int& b)
 }
 } // namespace
 
+// Keep glow quads in the same preorder as the visible sectors. Any subtree
+// can then be submitted as a single range, including its outward-facing edges.
+void OpenGLRadialRenderer::CacheGlow()
+{
+    glowVertices_.clear();
+    glowOffsets_.clear();
+    outlineIndices_.clear();
+    outlineOffsets_.clear();
+    const double width = 9.0 / pixelsPerUnit_;
+    for (const auto& sector : layout_.Sectors()) {
+        glowOffsets_.push_back(static_cast<GLint>(glowVertices_.size()));
+        outlineOffsets_.push_back(outlineIndices_.size());
+        AppendGlow(sector, width);
+    }
+    glowOffsets_.push_back(static_cast<GLint>(glowVertices_.size()));
+    outlineOffsets_.push_back(outlineIndices_.size());
+}
+
+void OpenGLRadialRenderer::AppendGlow(const RadialLayout::Sector& sector, double width)
+{
+    const double radians = 3.141592653589793 / 180.0;
+    const int slices = (std::max)(2, static_cast<int>(sector.sweepAngle / 3));
+    auto vertex = [&](double x, double y, GLubyte alpha) {
+        glowVertices_.push_back({static_cast<GLfloat>(x), static_cast<GLfloat>(y),
+                                 hoverColor.r, hoverColor.g, hoverColor.b, alpha});
+    };
+    // The first and last vertices of each innermost glow quad sit exactly
+    // on the sector perimeter. Reuse those positions for the final white stroke.
+    auto recordEdge = [&] {
+        const auto first = static_cast<GLuint>(glowVertices_.size());
+        outlineIndices_.push_back(first);
+        outlineIndices_.push_back(first + 3);
+    };
+    auto arc = [&](double radius, double fadeRadius, GLubyte alpha, GLubyte fadeAlpha, bool outline) {
+        double prevX = std::sin(sector.startAngle * radians), prevY = std::cos(sector.startAngle * radians);
+        for (int i = 1; i <= slices; ++i) {
+            const double angle = (sector.startAngle + sector.sweepAngle * i / slices) * radians;
+            const double x = std::sin(angle), y = std::cos(angle);
+            if (outline) recordEdge();
+            vertex(prevX * radius, prevY * radius, alpha);
+            vertex(prevX * fadeRadius, prevY * fadeRadius, fadeAlpha);
+            vertex(x * fadeRadius, y * fadeRadius, fadeAlpha);
+            vertex(x * radius, y * radius, alpha);
+            prevX = x;
+            prevY = y;
+        }
+    };
+    auto band = [&](double start, double end, GLubyte alpha, GLubyte fadeAlpha) {
+        const bool outline = start == 0;
+        arc(sector.outerRadius + start, sector.outerRadius + end, alpha, fadeAlpha, outline);
+        if (sector.innerRadius > 0) {
+            arc((std::max)(0.0, sector.innerRadius - start), (std::max)(0.0, sector.innerRadius - end),
+                alpha, fadeAlpha, outline);
+        }
+        if (sector.sweepAngle >= 360.0) return;
+        auto edge = [&](double degrees, double side) {
+            const double x = std::sin(degrees * radians), y = std::cos(degrees * radians);
+            auto corner = [&](double radius, double offset, GLubyte opacity) {
+                vertex(x * radius + y * offset * side, y * radius - x * offset * side, opacity);
+            };
+            if (outline) recordEdge();
+            corner(sector.innerRadius, start, alpha);
+            corner(sector.innerRadius, end, fadeAlpha);
+            corner(sector.outerRadius, end, fadeAlpha);
+            corner(sector.outerRadius, start, alpha);
+
+            // Join the side's outward normal to the arc's outward normal.
+            // Three chords approximate a 9-pixel quarter circle within a third of a pixel.
+            auto roundJoin = [&](double radius, double radialSign) {
+                double nx = y * side, ny = -x * side;
+                for (int step = 1; step <= 3; ++step) {
+                    const double turn = step * 30 * radians;
+                    const double nextX = y * side * std::cos(turn) + x * radialSign * std::sin(turn);
+                    const double nextY = -x * side * std::cos(turn) + y * radialSign * std::sin(turn);
+                    vertex(x * radius + nx * start, y * radius + ny * start, alpha);
+                    vertex(x * radius + nx * end, y * radius + ny * end, fadeAlpha);
+                    vertex(x * radius + nextX * end, y * radius + nextY * end, fadeAlpha);
+                    vertex(x * radius + nextX * start, y * radius + nextY * start, alpha);
+                    nx = nextX;
+                    ny = nextY;
+                }
+            };
+            roundJoin(sector.outerRadius, 1);
+            if (sector.innerRadius > 0) roundJoin(sector.innerRadius, -1);
+        };
+        edge(sector.startAngle, -1);
+        edge(sector.startAngle + sector.sweepAngle, 1);
+    };
+    band(0, width * 0.45, 170, 55);
+    band(width * 0.45, width, 55, 0);
+}
+
 void OpenGLRadialRenderer::DrawSector(const RadialLayout::Sector& sector, bool lit)
 {
     const DirectoryNode& node = *sector.node;
@@ -76,19 +168,14 @@ void OpenGLRadialRenderer::DrawSector(const RadialLayout::Sector& sector, bool l
     GLint slices = static_cast<GLint>(sweepAngle / 3.0);
     slices = (slices > 1 ? slices : 2);
 
-    auto [r, g, b] = BranchColor(node);
-    if (node.Step() > 1) {
+    auto [r, g, b] = lit ? hoverColor : BranchColor(node);
+    if (!lit && node.Step() > 1) {
         ApplyDirtyTint(node, r, g, b);
         const double age = std::difftime(std::time(nullptr), node.ActivityTime());
         if (age >= 0 && age < 10) {
             const double pulse = (10 - age) / 30;
             r += static_cast<int>((255 - r) * pulse);
             g += static_cast<int>((190 - g) * pulse);
-        }
-        if (lit) {
-            r = r * 4 / 5;
-            g = g * 4 / 5;
-            b = b * 4 / 5;
         }
     }
     gluQuadricDrawStyle(quadObj, GLU_FILL);
@@ -117,8 +204,22 @@ void OpenGLRadialRenderer::Prepare(DirectoryNode& root)
         return;
     }
     layout_.Build(root);
+    previewTarget_ = nullptr;
     root_ = &root;
     viewportWidth_ = 0;
+}
+
+DirectoryNode& OpenGLRadialRenderer::PreviewRoot(DirectoryNode& current, DirectoryNode& target)
+{
+    if (root_ && previewFrom_ == &current && previewTarget_ == &target) return *root_;
+    Prepare(current);
+    if (layout_.IndexOf(target) == layout_.Sectors().size()) {
+        if (target.Parent()) Prepare(*target.Parent());
+        if (layout_.IndexOf(target) == layout_.Sectors().size()) Prepare(target);
+    }
+    previewFrom_ = &current;
+    previewTarget_ = &target;
+    return *root_;
 }
 
 void OpenGLRadialRenderer::CacheImages()
@@ -127,6 +228,7 @@ void OpenGLRadialRenderer::CacheImages()
     glGetIntegerv(GL_VIEWPORT, viewport);
     viewportWidth_ = viewport[2];
     viewportHeight_ = viewport[3];
+    CacheGlow();
     glDeleteTextures(2, images_);
     images_[0] = images_[1] = 0;
     GLint limit = 0;
@@ -168,7 +270,7 @@ void OpenGLRadialRenderer::CacheImages()
 
 void OpenGLRadialRenderer::DrawImage(GLuint texture, const RadialLayout::Sector* selection) const
 {
-    const double pixelsPerUnit = ChartMetrics::PixelsPerUnit(viewportWidth_, viewportHeight_);
+    const double pixelsPerUnit = pixelsPerUnit_;
     auto vertex = [&](double x, double y) {
         glTexCoord2d((viewportWidth_ * 0.5 + x * pixelsPerUnit) / textureWidth_,
                      (viewportHeight_ * 0.5 + y * pixelsPerUnit) / textureHeight_);
@@ -203,9 +305,13 @@ void OpenGLRadialRenderer::DrawImage(GLuint texture, const RadialLayout::Sector*
     glDisable(GL_TEXTURE_2D);
 }
 
-void OpenGLRadialRenderer::DrawChart(DirectoryNode& root)
+void OpenGLRadialRenderer::DrawChart(DirectoryNode& root, double pixelsPerUnit)
 {
     Prepare(root);
+    if (pixelsPerUnit != pixelsPerUnit_) {
+        pixelsPerUnit_ = pixelsPerUnit;
+        Resize();
+    }
     if (!viewportWidth_) {
         CacheImages();
     }
@@ -225,7 +331,10 @@ void OpenGLRadialRenderer::Highlight(const DirectoryNode& node)
     if (first == sectors.size()) {
         return;
     }
-    if (images_[1]) {
+    const auto& selected = sectors[first];
+    if (selected.innerRadius == 0) {
+        DrawSector(selected, true);
+    } else if (images_[1]) {
         // The clipped texture includes white space. Keep it out of the depth
         // buffer so the status text can still be drawn anywhere in the window.
         glDepthMask(GL_FALSE);
@@ -237,19 +346,25 @@ void OpenGLRadialRenderer::Highlight(const DirectoryNode& node)
         }
     }
 
-    const auto& selected = sectors[first];
-    if (auto* outline = gluNewQuadric()) {
-        glPushAttrib(GL_ENABLE_BIT | GL_LINE_BIT | GL_CURRENT_BIT);
-        glDisable(GL_DEPTH_TEST);
-        glColor3ub(19, 47, 45);
-        glLineWidth(2);
-        gluQuadricDrawStyle(outline, GLU_SILHOUETTE);
-        gluPartialDisk(outline, selected.innerRadius, selected.outerRadius,
-                       (std::max)(2, static_cast<int>(selected.sweepAngle / 3)), 1, selected.startAngle,
-                       selected.sweepAngle);
-        glPopAttrib();
-        gluDeleteQuadric(outline);
-    }
+    glPushAttrib(GL_ENABLE_BIT | GL_LINE_BIT | GL_CURRENT_BIT | GL_COLOR_BUFFER_BIT);
+    glDisable(GL_DEPTH_TEST);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    const size_t end = selected.innerRadius == 0 ? first + 1 : selected.subtreeEnd;
+    glPushClientAttrib(GL_CLIENT_VERTEX_ARRAY_BIT);
+    glEnableClientState(GL_VERTEX_ARRAY);
+    glEnableClientState(GL_COLOR_ARRAY);
+    glVertexPointer(2, GL_FLOAT, sizeof(GlowVertex), &glowVertices_.front().x);
+    glColorPointer(4, GL_UNSIGNED_BYTE, sizeof(GlowVertex), &glowVertices_.front().r);
+    glDrawArrays(GL_QUADS, glowOffsets_[first], glowOffsets_[end] - glowOffsets_[first]);
+    glDisableClientState(GL_COLOR_ARRAY);
+    glDisable(GL_BLEND);
+    glColor3ub(255, 255, 255);
+    glLineWidth(1);
+    glDrawElements(GL_LINES, static_cast<GLsizei>(outlineOffsets_[end] - outlineOffsets_[first]),
+                   GL_UNSIGNED_INT, outlineIndices_.data() + outlineOffsets_[first]);
+    glPopClientAttrib();
+    glPopAttrib();
 }
 DirectoryNode* OpenGLRadialRenderer::HitTest(DirectoryNode& root, double radius, double angle)
 {

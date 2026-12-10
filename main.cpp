@@ -55,6 +55,7 @@ WCHAR szAppName[] = L"TreePie";
 #define TIMER_WATCHER_BATCH 2
 #define TIMER_STARTUP_PROGRESS 3
 #define TIMER_REFRESH_SCHEDULER 1
+#define TIMER_REVIEW_CLICK 4
 
 LRESULT CALLBACK MainWndProc(HWND, UINT, WPARAM, LPARAM);
 
@@ -74,6 +75,18 @@ bool ApplyKnownDirectoryDelete(DirectoryNode* targetDirectory, const std::wstrin
 TreePieApp g_app;
 
 namespace {
+std::wstring pressedPath;
+std::wstring pendingReviewPath;
+
+void ApplyPendingReviewClick(HWND window)
+{
+    KillTimer(window, TIMER_REVIEW_CLICK);
+    if (pendingReviewPath.empty()) return;
+    g_app.review.TogglePath(pendingReviewPath);
+    pendingReviewPath.clear();
+    InvalidateRect(window, nullptr, FALSE);
+}
+
 void SetWatchMode(bool enabled)
 {
     g_app.watchCoordinator.SetEnabled(enabled);
@@ -724,6 +737,7 @@ void manage_WM_CREATE(HWND hWnd)
     GetClientRect(hWnd, &rect);
     ResizeOpenGLViewport(0, 0, rect.right, rect.bottom, g_app.projectionWidth);
     InitializeOpenGLView(g_app.window.hDC);
+    g_app.review.Initialize(hWnd);
 }
 
 void manage_WM_COMPLETE(HWND hWnd, WPARAM wParam, LPARAM lParam)
@@ -815,6 +829,15 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
     LRESULT lRet = 1;
     PAINTSTRUCT ps;
 
+    if (g_app.created && g_app.review.HandleInput(hWnd, uMsg, wParam, lParam)) {
+        if (uMsg == WM_LBUTTONDOWN || uMsg == WM_LBUTTONUP) pressedPath.clear();
+        g_app.foundDirectory = nullptr;
+        // Consume each button transition in its own UI frame, even when Windows
+        // coalesces paints between the press and release.
+        drawScene();
+        InvalidateRect(hWnd, nullptr, FALSE); // Apply the scroll target on the following frame.
+        return 0;
+    }
     switch (uMsg) {
 
     case WM_CREATE:
@@ -846,6 +869,10 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
         manage_WM_COMPLETE(hWnd, wParam, lParam);
         break;
     case WM_TIMER:
+        if (wParam == TIMER_REVIEW_CLICK) {
+            ApplyPendingReviewClick(hWnd);
+            break;
+        }
         if (wParam == TIMER_STARTUP_PROGRESS) {
             if (!g_app.created && g_app.scanCoordinator.Progress() && !IsIconic(hWnd)) {
                 InvalidateRect(hWnd, nullptr, FALSE);
@@ -885,6 +912,7 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
         StopActiveWatcher();
         SupersedeActiveScan();
         g_app.radialRenderer.Release();
+        g_app.review.Shutdown();
         ShutdownOpenGLView();
         if (g_app.window.hRC) {
             wglMakeCurrent(nullptr, nullptr);
@@ -897,6 +925,13 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
         PostQuitMessage(0);
         break;
 
+    case WM_LBUTTONDOWN:
+        if (g_app.created) {
+            ApplyPendingReviewClick(hWnd);
+            UpdateHover(hWnd, lParam);
+            pressedPath = g_app.foundDirectory ? g_app.foundDirectory->FullPath() : L"";
+        }
+        break;
     case WM_LBUTTONUP:
         if (g_app.created && g_app.currentDirectory && g_app.currentDirectory->Parent() &&
             GET_X_LPARAM(lParam) >= 0 && GET_X_LPARAM(lParam) < ChartMetrics::parentWidth &&
@@ -904,11 +939,22 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
             g_app.currentDirectory = g_app.currentDirectory->Parent();
             g_app.foundDirectory = nullptr;
             drawScene();
+        } else if (g_app.created && !pressedPath.empty()) {
+            UpdateHover(hWnd, lParam);
+            if (g_app.foundDirectory && pressedPath == g_app.foundDirectory->FullPath()) {
+                pendingReviewPath = pressedPath;
+                if (!SetTimer(hWnd, TIMER_REVIEW_CLICK, GetDoubleClickTime(), nullptr))
+                    ApplyPendingReviewClick(hWnd);
+            }
         }
+        pressedPath.clear();
         break;
 
     case WM_LBUTTONDBLCLK:
         if (g_app.created) {
+            KillTimer(hWnd, TIMER_REVIEW_CLICK);
+            pressedPath.clear();
+            pendingReviewPath.clear();
             UpdateHover(hWnd, lParam);
 
             if (g_app.foundDirectory && g_app.foundDirectory->Step() != 1) {
@@ -930,7 +976,7 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
         }
         break;
     case WM_MOUSELEAVE:
-        if (g_app.foundDirectory) {
+        if (g_app.foundDirectory || !g_app.review.list.Rows().empty()) {
             g_app.foundDirectory = nullptr;
             InvalidateRect(hWnd, nullptr, FALSE);
         }

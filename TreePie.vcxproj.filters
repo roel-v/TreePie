@@ -36,6 +36,8 @@
     <ClCompile Include="OpenGLScene.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="ReviewList.cpp"><Filter>Source Files</Filter></ClCompile>
+    <ClCompile Include="ReviewPanel.cpp"><Filter>Source Files</Filter></ClCompile>
     <ClCompile Include="OpenGLText.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -98,6 +100,8 @@
     <ClInclude Include="OpenGLScene.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="ReviewList.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="ReviewPanel.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="OpenGLText.h">
       <Filter>Header Files</Filter>
     </ClInclude>

@@ -32,11 +32,11 @@ BOOL SetupOpenGLPixelFormat(HDC deviceContext)
     return TRUE;
 }
 
-void ResizeOpenGLViewport(GLsizei x, GLsizei y, GLsizei width, GLsizei height, double& projectionWidth)
+void ResizeOpenGLViewport(GLsizei x, GLsizei y, GLsizei width, GLsizei height, double& projectionWidth, bool reviewing)
 {
     glViewport(x, y, width, height);
     if (!width || !height) return;
-    const double scale = ChartMetrics::PixelsPerUnit(width, height);
+    const double scale = ChartMetrics::PixelsPerUnit(width, height, reviewing);
     projectionWidth = width / scale;
     glMatrixMode(GL_PROJECTION);
     glLoadIdentity();

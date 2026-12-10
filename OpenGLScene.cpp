@@ -1,5 +1,6 @@
 #include "ChartMetrics.h"
 #include "OpenGLScene.h"
+#include "OpenGLView.h"
 
 #include "OpenGLText.h"
 #include "Utf8.h"
@@ -162,27 +163,37 @@ void DrawTreePieScene(TreePieApp& app, const std::wstring& statusText)
     if (!w || !h) {
         return;
     }
-    auto& current = *app.currentDirectory;
-    SetTitle(app.window.hWnd, L"TreePie   |   " + current.FullPath());
+    const auto* row = app.review.Frame(w, h);
+    const bool reviewing = !app.review.list.Rows().empty();
+    const double scale = ChartMetrics::PixelsPerUnit(w, h, reviewing);
+    if (app.projectionWidth != w / scale)
+        ResizeOpenGLViewport(0, 0, w, h, app.projectionWidth, reviewing);
+    auto* hovered = row ? app.directoryModel.FindIndexedDirectory(row->path) : app.foundDirectory;
+    auto& current = row && hovered ? app.radialRenderer.PreviewRoot(*app.currentDirectory, *hovered)
+                                   : *app.currentDirectory;
+    SetTitle(app.window.hWnd, L"TreePie   |   " + app.currentDirectory->FullPath());
     ClearCanvas();
     glPushMatrix();
     glTranslated(0, 0, -0.9);
-    app.radialRenderer.DrawChart(current);
+    app.radialRenderer.DrawChart(current, scale);
     glPopMatrix();
-    if (app.foundDirectory) {
-        app.radialRenderer.Highlight(*app.foundDirectory);
+    if (hovered) {
+        app.radialRenderer.Highlight(*hovered);
     }
 
-    const float diameter = static_cast<float>(ChartMetrics::PixelsPerUnit(w, h) * 2 * ChartMetrics::hubRadius);
+    const float diameter = static_cast<float>(scale * 2 * ChartMetrics::hubRadius);
     const int side = (std::max)(1, static_cast<int>(diameter * 0.84f));
     const float font = (std::clamp)(side / 6.5f, 7.f, 23.f);
     Bitmap hub(side, side, PixelFormat32bppPARGB);
     {
         Graphics g(&hub);
         g.Clear(Color(0, 0, 0, 0));
-        Label(g, LeafName(current.Name()), RectF(0, side / 2.f - font * 1.35f, (float)side, font * 1.4f), font, ink,
+        const bool hubHovered = hovered == &current;
+        Label(g, LeafName(current.Name()), RectF(0, side / 2.f - font * 1.35f, (float)side, font * 1.4f), font,
+              hubHovered ? Color(255, 255, 255) : ink,
               StringAlignmentCenter, true);
-        Label(g, SizeText(current.Size()), RectF(0, side / 2.f, (float)side, font * 1.4f), font * 0.82f, secondary,
+        Label(g, SizeText(current.Size()), RectF(0, side / 2.f, (float)side, font * 1.4f), font * 0.82f,
+              hubHovered ? Color(255, 255, 255) : secondary,
               StringAlignmentCenter);
     }
     Composite(hub, (w - side) / 2, (h - side) / 2, w, h);
@@ -197,7 +208,47 @@ void DrawTreePieScene(TreePieApp& app, const std::wstring& statusText)
         Composite(navigation, 0, 0, w, h);
     }
 
-    const auto& selected = app.foundDirectory ? *app.foundDirectory : current;
+    const auto& selected = hovered ? *hovered : current;
+    const auto path = selected.FullPath();
+    const auto size = SizeText(selected.Size());
+    const int left = current.Parent() ? ChartMetrics::parentWidth : 0;
+    const int headingWidth = w - left;
+    // Use the space above the outermost ring, including clearance for its glow.
+    const int headingHeight = (std::min)(80, static_cast<int>(h * .5 - scale * ChartMetrics::outerRadius - 9));
+    if (headingWidth > 32 && headingHeight > 0) {
+        Bitmap heading(headingWidth, headingHeight, PixelFormat32bppPARGB);
+        {
+            Graphics g(&heading);
+            g.Clear(canvas);
+            g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
+            Font headingFont(L"Segoe UI Semibold", 20, FontStyleRegular, UnitPixel);
+            RectF sizeBounds;
+            g.MeasureString(size.c_str(), -1, &headingFont, PointF(0, 0), &sizeBounds);
+            const float sizeWidth = std::ceil(sizeBounds.Width) + 2;
+            const float pathWidth = headingWidth - sizeWidth - 36;
+            if (pathWidth > 0) {
+                StringFormat format;
+                format.SetLineAlignment(StringAlignmentCenter);
+                format.SetFormatFlags(StringFormatFlagsNoClip);
+                format.SetTrimming(StringTrimmingEllipsisCharacter);
+                std::wstring wrappedPath;
+                for (wchar_t character : path) {
+                    wrappedPath += character;
+                    if (character == L'\\') wrappedPath += L'\u200b';
+                }
+                SolidBrush brush(ink);
+                Font compactFont(L"Segoe UI Semibold", 18, FontStyleRegular, UnitPixel);
+                RectF pathBounds;
+                g.MeasureString(path.c_str(), -1, &headingFont, PointF(0, 0), &pathBounds);
+                const auto& pathFont = pathBounds.Width > pathWidth ? compactFont : headingFont;
+                g.DrawString(wrappedPath.c_str(), -1, &pathFont, RectF(12, 0, pathWidth, (float)headingHeight),
+                             &format, &brush);
+            }
+            Label(g, size, RectF(headingWidth - 12 - sizeWidth, 0, sizeWidth, (float)headingHeight), 20,
+                  ink, StringAlignmentFar, true);
+        }
+        Composite(heading, left, 0, w, h);
+    }
     const int band = (std::min)(h, ChartMetrics::inspectorHeight);
     Bitmap footer(w, band, PixelFormat32bppPARGB);
     {
@@ -208,18 +259,19 @@ void DrawTreePieScene(TreePieApp& app, const std::wstring& statusText)
         const auto color = app.radialRenderer.Swatch(selected);
         SolidBrush swatch(Color(GetRValue(color), GetGValue(color), GetBValue(color)));
         g.FillRectangle(&swatch, 12, 9, 10, 10);
-        Label(g, selected.FullPath(), RectF(28, 1, (float)w - 176, 25), 15, ink, StringAlignmentNear, true);
+        Label(g, path, RectF(28, 1, (float)w - 176, 25), 15, ink, StringAlignmentNear, true);
         const int percent =
             current.Size() ? static_cast<int>(std::lround(100.0 * selected.Size() / current.Size())) : 0;
-        Label(g, SizeText(selected.Size()) + L"    " + std::to_wstring(percent) + L"%", RectF(0, 1, w - 10.f, 25), 15,
+        Label(g, size + L"    " + std::to_wstring(percent) + L"%", RectF(0, 1, w - 10.f, 25), 15,
               ink, StringAlignmentFar);
         Label(
             g,
             statusText.empty()
-                ? L"Double-click to expand or return to root   \u00b7   Right-click to explore   \u00b7   F5 to rescan"
+                ? L"Click to review   \u00b7   Double-click to zoom   \u00b7   Right-click to explore   \u00b7   F5 to rescan"
                 : statusText,
             RectF(10, 25, w - 20.f, 22), 12, secondary, StringAlignmentNear);
     }
     Composite(footer, 0, h - band, w, h);
+    app.review.Paint();
     SwapBuffers(app.window.hDC);
 }

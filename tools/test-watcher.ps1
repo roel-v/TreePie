@@ -61,7 +61,7 @@ public class WatchSmoke {
     } finally { ReleaseDC(window,dc); }
     return colors;
   }
-  // The fixture has one child level. Sample between its 0.76 and 2.45 chart-unit radii.
+  // Sample the parent ring of the two-level fixture.
   static int ChildRingRadius(Rect rect) {
     double scale=Math.Min(Math.Min(rect.right,rect.bottom)/6.0, Math.Max(1,rect.bottom*0.5-52)/2.45);
     return (int)(1.6*scale);
@@ -98,10 +98,59 @@ public class WatchSmoke {
     try {
       move(IntPtr.Zero);
       var baseline=SampleChart(window);
+      // Sample inside the hub fill, below its two lines of text.
+      var dc=GetDC(window);
+      try {
+        int x=centerX+radius/7, y=centerY+radius/3;
+        uint normal=GetPixel(dc,x,y);
+        move(center);
+        uint hovered=GetPixel(dc,x,y);
+        if (normal==0xffffffff || normal==hovered || hovered!=0x6622ae)
+          throw new Exception(String.Format("Expected raspberry hub fill ({0:X6} to {1:X6})",normal,hovered));
+        if (Difference(baseline,SampleChart(window))>3) throw new Exception("Hub hover recolored the outer ring");
+        move(IntPtr.Zero);
+        if (GetPixel(dc,x,y)!=normal) throw new Exception("Center hover did not clear");
+      } finally { ReleaseDC(window,dc); }
       move(child);
-      int highlighted=Difference(baseline,SampleChart(window));
+      var selected=SampleChart(window);
+      if (Array.IndexOf(selected,0x6622aeu)<0) throw new Exception("Sector did not use the raspberry fill");
+      int highlighted=Difference(baseline,selected);
       if (highlighted<10) throw new Exception("Sector did not highlight: "+highlighted+" samples changed");
-      move(IntPtr.Zero);
+      // Hover the parent but measure the glow beyond its child's outer edge.
+      double scale=Math.Min(Math.Min(rect.right,rect.bottom)/6.0, Math.Max(1,rect.bottom*0.5-52)/2.45);
+      double edgeRadius=2.45*scale+2, angle=Math.Atan2(2,3);
+      int glowX=centerX+(int)Math.Round(edgeRadius*Math.Sin(angle));
+      int glowY=centerY-(int)Math.Round(edgeRadius*Math.Cos(angle));
+      dc=GetDC(window);
+      try {
+        uint glow=GetPixel(dc,glowX,glowY);
+        // The child's outer perimeter must remain opaque white over the glow.
+        bool whiteEdge=false;
+        for (int dy=-2;dy<=2;dy++)
+          for (int dx=-2;dx<=2;dx++)
+            whiteEdge |= GetPixel(dc,glowX-1+dx,glowY+2+dy)==0x00ffffff;
+        if (!whiteEdge) throw new Exception("Glow obscured the descendant outline");
+        int outerX=centerX+(int)Math.Round((edgeRadius+4)*Math.Sin(angle));
+        int outerY=centerY-(int)Math.Round((edgeRadius+4)*Math.Cos(angle));
+        uint outerGlow=GetPixel(dc,outerX,outerY);
+        // Select the first visible branch at twelve o'clock and probe diagonally
+        // past the outer arc and the straight side, inside their rounded join.
+        move(new IntPtr(((centerY-radius)<<16) | (centerX+1)));
+        int top=centerY-(int)Math.Round(2.45*scale);
+        uint nearCorner=GetPixel(dc,centerX-2,top-2);
+        uint farCorner=GetPixel(dc,centerX-4,top-4);
+        move(IntPtr.Zero);
+        int cornerCanvas=(int)(GetPixel(dc,centerX-4,top-4)>>8&255);
+        if ((int)(nearCorner>>8&255)>=(int)(farCorner>>8&255) || (int)(farCorner>>8&255)>=cornerCanvas)
+          throw new Exception("Glow did not fade around the descendant's outer corner");
+        uint canvas=GetPixel(dc,glowX,glowY);
+        int outerGreen=(int)(outerGlow>>8&255);
+        if (outerGreen<=(int)(glow>>8&255) || outerGreen>=(int)(GetPixel(dc,outerX,outerY)>>8&255))
+          throw new Exception("Glow did not fade outward between two and six pixels");
+        if (glow==0xffffffff || canvas==0xffffffff || glow==0x6622ae ||
+            ((int)(canvas>>8&255)-(int)(glow>>8&255))<12)
+          throw new Exception(String.Format("Expected a fading raspberry edge ({0:X6} over {1:X6})",glow,canvas));
+      } finally { ReleaseDC(window,dc); }
       if (Difference(baseline,SampleChart(window))>3) throw new Exception("Highlight did not clear");
       send(0x203,child);
       if (Difference(baseline,SampleChart(window))<10) throw new Exception("Double-click did not zoom");
@@ -207,7 +256,8 @@ $fixture = Join-Path $scratch 'fixture'
 foreach ($i in 1..512) {
     $child = [IO.Directory]::CreateDirectory((Join-Path $fixture "module-$i"))
     $bytes = if ($i -le 4) { 4096 * $i } else { 5 }
-    [IO.File]::WriteAllBytes((Join-Path $child.FullName 'input.dat'), [byte[]]::new($bytes))
+    $leaf = $child.CreateSubdirectory('leaf')
+    [IO.File]::WriteAllBytes((Join-Path $leaf.FullName 'input.dat'), [byte[]]::new($bytes))
 }
 foreach ($configuration in 'Release','Debug') {
     Test-Watcher $configuration $fixture $false
