@@ -85,6 +85,8 @@ void PostScanResult(const ScanRequest& request, std::unique_ptr<ScanResult> resu
         PostMessage(request.notifyWindow, WM_COMPLETE, 0, reinterpret_cast<LPARAM>(result.get()))) result.release();
 }
 std::wstring cachedCapture;
+bool verifyingFullRoot = false;
+bool startupRequested = false;
 std::wstring pressedPath;
 
 std::wstring FormatCapture(INT64 capture)
@@ -253,20 +255,13 @@ void StopActiveWatcher()
     g_app.refreshScheduler.Reset(g_app.window.hWnd);
 }
 
-void StartWatcherForPublishedRoot()
+void StartWatcherForRoot(const std::wstring& rootPath)
 {
     if (!IsWatchEnabled()) {
         StopActiveWatcher();
         return;
     }
 
-    DirectoryNode* root = RootDirectory();
-    if (!root) {
-        StopActiveWatcher();
-        return;
-    }
-
-    const std::wstring rootPath = NormalizeRootPath(root->FullPath());
     if (rootPath.empty()) {
         StopActiveWatcher();
         SetWatcherStatus(WatcherStatus::Unavailable);
@@ -325,7 +320,7 @@ KnownDirectoryDeleteRepair ClassifyKnownDirectoryDeleteRepair(const WatcherEvent
     return repair;
 }
 
-void HandleWatcherBatch(WatcherEventBatch& batch)
+void HandleWatcherBatch(WatcherEventBatch& batch, bool allowCheapDelete = true)
 {
     if (!g_app.watchCoordinator.IsCurrentBatch(batch)) {
         return;
@@ -347,7 +342,7 @@ void HandleWatcherBatch(WatcherEventBatch& batch)
     const auto previousState = g_app.refreshScheduler.State();
     const bool mapSpecificEvents = AccountWatcherBatchForScheduler(batch);
     const KnownDirectoryDeleteRepair knownDelete =
-        SchedulerAllowsKnownDeleteRepair() ? ClassifyKnownDirectoryDeleteRepair(batch) : KnownDirectoryDeleteRepair{};
+        allowCheapDelete && SchedulerAllowsKnownDeleteRepair() ? ClassifyKnownDirectoryDeleteRepair(batch) : KnownDirectoryDeleteRepair{};
     if (knownDelete.directory) {
         if (ApplyKnownDirectoryDelete(knownDelete.directory, L"Removed cached deleted directory.", false)) {
             NoteCheapRepairCompleted();
@@ -442,6 +437,10 @@ bool StartScanRequest(std::unique_ptr<ScanRequest> request, const std::wstring& 
 
     request->notifyWindow = g_app.window.hWnd;
     const bool fullScan = request->kind == ScanRequestKind::FullRoot;
+    if (fullScan && IsWatchEnabled()) {
+        StartWatcherForRoot(request->rootPath);
+        request->watcherReady = WatcherReady();
+    }
     const bool showProgress = fullScan && !g_app.created;
     if (showProgress) {
         request->progress = std::make_shared<ScanProgress>();
@@ -451,6 +450,7 @@ bool StartScanRequest(std::unique_ptr<ScanRequest> request, const std::wstring& 
         return false;
     }
 
+    verifyingFullRoot = fullScan;
     if (showProgress) {
         SetTimer(g_app.window.hWnd, TIMER_STARTUP_PROGRESS, 500, nullptr);
     }
@@ -785,6 +785,7 @@ void manage_WM_COMPLETE(HWND hWnd, WPARAM wParam, LPARAM lParam)
         return;
     }
     g_app.scanCoordinator.CompleteCurrent();
+    verifyingFullRoot = false;
     const bool publishedFullRoot = result->kind == ScanRequestKind::FullRoot;
     if (result->outcome == ScanOutcome::Failed || (publishedFullRoot && result->targetMissing)) {
         g_app.scanStatus = L"Could not verify this directory. Press F5 to retry.";
@@ -805,7 +806,7 @@ void manage_WM_COMPLETE(HWND hWnd, WPARAM wParam, LPARAM lParam)
     ResizeOpenGLViewport(0, 0, rect.right, rect.bottom, g_app.projectionWidth);
 
     if (publishedFullRoot && IsWatchEnabled()) {
-        StartWatcherForPublishedRoot();
+        if (auto batch = TakeWatcherBatch()) HandleWatcherBatch(*batch, false);
     }
     if (IsWatchEnabled() && !IsScanning() && g_app.watchCoordinator.Status() != WatcherStatus::Unavailable) {
         g_app.refreshScheduler.NoteScanPublished(g_app.directoryModel);
@@ -860,7 +861,8 @@ void startup()
 {
     DrawTreePieStartupScreen(g_app, WatcherStatusText());
 
-    if (!IsScanning()) {
+    if (!startupRequested && !IsScanning()) {
+        startupRequested = true;
         StartFullScan(!g_app.created);
     }
 }
@@ -921,6 +923,7 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
             break;
         }
         if (wParam == TIMER_WATCHER_BATCH) {
+            if (verifyingFullRoot) break; // The watcher inbox bounds and merges events during verification.
             if (auto batch = TakeWatcherBatch()) {
                 HandleWatcherBatch(*batch);
             }
@@ -1176,6 +1179,8 @@ DWORD WINAPI createObjects(LPVOID lpParam)
                 }
             }
         }
+        while (request->watcherReady.valid() && !request->cancelFlag->load() &&
+               request->watcherReady.wait_for(std::chrono::milliseconds(50)) == std::future_status::timeout) {}
         DirectoryScanner scanner;
         scanner.Scan(*result->root, scanPath, displayName, request->cancelFlag.get(), request->progress.get(),
                      &result->outcome, identity.directory);

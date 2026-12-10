@@ -3,6 +3,7 @@
 #include <windows.h>
 
 #include <memory>
+#include <future>
 #include <string>
 #include <vector>
 
@@ -21,6 +22,7 @@ struct WatcherEventBatch {
     DWORD errorCode;
 };
 
+std::shared_future<void> WatcherReady();
 std::unique_ptr<WatcherEventBatch> TakeWatcherBatch();
 bool StartDirectoryWatcher(HWND notifyWindow, UINT_PTR timerId, const std::wstring& rootPath,
                            unsigned long generation);

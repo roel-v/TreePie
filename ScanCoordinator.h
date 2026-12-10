@@ -7,6 +7,7 @@
 #include <windows.h>
 
 #include <atomic>
+#include <future>
 #include <memory>
 #include <string>
 
@@ -16,6 +17,7 @@ enum class ScanRequestKind {
 };
 
 struct ScanRequest {
+    std::shared_future<void> watcherReady;
     bool trySnapshot = false;
     HWND notifyWindow;
     ScanRequestKind kind;

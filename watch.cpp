@@ -1,5 +1,6 @@
 // Copyright (c) 2001/2009, Marco Borgna (mailto:borgna.marco@gmail.com)
 #include "Watcher.h"
+#include "CacheIdentity.h"
 
 #include <windows.h>
 
@@ -25,6 +26,8 @@ struct WatcherThreadContext {
     std::wstring rootPath;
     unsigned long generation;
     HANDLE stopEvent;
+    std::promise<void> ready;
+    std::wstring ignored;
 };
 
 HANDLE g_watcherThread = 0;
@@ -32,6 +35,7 @@ HANDLE g_watcherStopEvent = 0;
 HWND g_timerWindow = nullptr;
 UINT_PTR g_timerId = 0;
 std::shared_ptr<WatcherInbox> g_inbox;
+std::shared_future<void> g_ready;
 
 std::unique_ptr<WatcherEventBatch> NewBatch(const WatcherThreadContext& context)
 {
@@ -109,7 +113,12 @@ void ParseAndPostBatch(const WatcherThreadContext& context, const BYTE* buffer, 
         WatcherEventRecord record = {};
         record.action = info->Action;
         record.relativePath.assign(info->FileName, nameLength / sizeof(wchar_t));
-        batch->events.push_back(record);
+        const auto& ignored = context.ignored;
+        const auto& name = record.relativePath;
+        bool internal = !ignored.empty() && name.size() >= ignored.size() &&
+            _wcsnicmp(name.data(), ignored.data(), ignored.size()) == 0 &&
+            (name.size() == ignored.size() || name[ignored.size()] == L'\\');
+        if (!internal) batch->events.push_back(std::move(record));
 
         if (info->NextEntryOffset == 0) {
             break;
@@ -121,7 +130,7 @@ void ParseAndPostBatch(const WatcherThreadContext& context, const BYTE* buffer, 
         offset += info->NextEntryOffset;
     }
 
-    QueueBatch(context, std::move(batch));
+    if (!batch->events.empty() || batch->overflow || batch->malformed) QueueBatch(context, std::move(batch));
 }
 
 DWORD WINAPI WatcherThreadProc(LPVOID lpParam)
@@ -151,6 +160,7 @@ DWORD WINAPI WatcherThreadProc(LPVOID lpParam)
 
     std::vector<BYTE> buffer(kWatcherBufferSize);
 
+    bool armed = false;
     while (WaitForSingleObject(context->stopEvent, 0) == WAIT_TIMEOUT) {
         OVERLAPPED overlapped = {};
         overlapped.hEvent = completionEvent;
@@ -169,6 +179,10 @@ DWORD WINAPI WatcherThreadProc(LPVOID lpParam)
             break;
         }
 
+        if (!armed) {
+            context->ready.set_value();
+            armed = true;
+        }
         HANDLE waitHandles[] = {context->stopEvent, completionEvent};
         const DWORD waitStatus = WaitForMultipleObjects(2, waitHandles, FALSE, INFINITE);
         if (waitStatus == WAIT_OBJECT_0) {
@@ -214,6 +228,11 @@ DWORD WINAPI WatcherThreadProc(LPVOID lpParam)
 }
 } // namespace
 
+std::shared_future<void> WatcherReady()
+{
+    return g_ready;
+}
+
 std::unique_ptr<WatcherEventBatch> TakeWatcherBatch()
 {
     if (!g_inbox) {
@@ -245,6 +264,12 @@ bool StartDirectoryWatcher(HWND notifyWindow, UINT_PTR timerId, const std::wstri
     context->inbox = inbox;
     context->rootPath = rootPath;
     context->generation = generation;
+    auto cache = ResolveCacheIdentity(rootPath);
+    auto prefix = rootPath;
+    if (!prefix.empty() && prefix.back() != L'\\') prefix += L'\\';
+    if (cache.directory.size() > prefix.size() && _wcsnicmp(cache.directory.data(), prefix.data(), prefix.size()) == 0)
+        context->ignored = cache.directory.substr(prefix.size());
+    auto ready = context->ready.get_future().share();
     context->stopEvent = threadStopEvent;
 
     DWORD threadId = 0;
@@ -261,6 +286,7 @@ bool StartDirectoryWatcher(HWND notifyWindow, UINT_PTR timerId, const std::wstri
         return false;
     }
 
+    g_ready = std::move(ready);
     g_inbox = std::move(inbox);
     g_timerWindow = notifyWindow;
     g_timerId = timerId;
@@ -277,6 +303,7 @@ void StopDirectoryWatcher()
         g_timerWindow = nullptr;
     }
     g_inbox.reset();
+    g_ready = {};
     HANDLE thread = g_watcherThread;
     HANDLE stopEvent = g_watcherStopEvent;
     g_watcherThread = 0;
