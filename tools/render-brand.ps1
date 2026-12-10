@@ -37,7 +37,16 @@ $frames = foreach ($size in $sizes) {
     $hi = [Drawing.Bitmap]::new($size*4,$size*4)
     $g = [Drawing.Graphics]::FromImage($hi)
     $g.SmoothingMode = 'AntiAlias'
-    $g.ScaleTransform($hi.Width/128,$hi.Height/128)
+    # Give the dark mark a pale mint edge on shell surfaces. Keep at least one
+    # pixel outside the fill at small sizes, and reserve room for the stroke.
+    $edge = [Math]::Max(1.0, $size / 32.0)
+    $scale = ($size - 2 * $edge) / 128.0
+    $g.TranslateTransform(4 * $edge, 4 * $edge)
+    $g.ScaleTransform(4 * $scale, 4 * $scale)
+    $pen = [Drawing.Pen]::new([Drawing.ColorTranslator]::FromHtml('#DAF7EF'), 2 * $edge / $scale)
+    $pen.LineJoin = 'Round'
+    foreach ($shape in $paths) { $g.DrawPath($pen,$shape.Path) }
+    $pen.Dispose()
     foreach ($shape in $paths) { $g.FillPath($shape.Brush,$shape.Path) }
     $g.Dispose()
     $bmp = [Drawing.Bitmap]::new($size,$size)
