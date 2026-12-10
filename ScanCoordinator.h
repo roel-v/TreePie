@@ -28,6 +28,7 @@ struct ScanRequest {
 };
 
 struct ScanResult {
+    ScanOutcome outcome = ScanOutcome::Complete;
     ScanRequestKind kind;
     unsigned long generation;
     std::unique_ptr<DirectoryNode> root;

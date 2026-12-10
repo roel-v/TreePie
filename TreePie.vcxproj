@@ -144,6 +144,7 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="CacheIdentity.cpp" />
     <ClCompile Include="CommandLineOptions.cpp" />
     <ClCompile Include="DirectoryModel.cpp" />
     <ClCompile Include="DirectoryNode.cpp" />
@@ -168,6 +169,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="ChartMetrics.h" />
+    <ClInclude Include="CacheIdentity.h" />
     <ClInclude Include="CommandLineOptions.h" />
     <ClInclude Include="DirectoryModel.h" />
     <ClInclude Include="DirectoryNode.h" />

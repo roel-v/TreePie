@@ -756,6 +756,12 @@ void manage_WM_COMPLETE(HWND hWnd, WPARAM wParam, LPARAM lParam)
     KillTimer(hWnd, TIMER_STARTUP_PROGRESS);
     g_app.scanCoordinator.CompleteCurrent();
     const bool publishedFullRoot = result->kind == ScanRequestKind::FullRoot;
+    if (result->outcome == ScanOutcome::Failed || (publishedFullRoot && result->targetMissing)) {
+        g_app.scanStatus = L"Could not verify this directory. Press F5 to retry.";
+        if (!publishedFullRoot && IsWatchEnabled()) g_app.refreshScheduler.NotePartialRefreshFailed(hWnd);
+        InvalidateRect(hWnd, nullptr, FALSE);
+        return;
+    }
     PublishScanResult(*result);
 
     RECT rect;
@@ -1104,9 +1110,6 @@ DWORD WINAPI createObjects(LPVOID lpParam)
     if (request->cancelFlag && request->cancelFlag->load()) {
         result->canceled = true;
         result->root.reset();
-    } else if (request->kind == ScanRequestKind::Subtree && !IsExistingDirectory(request->targetPath)) {
-        result->targetMissing = true;
-        result->root.reset();
     } else {
         const std::wstring scanRoot =
             request->kind == ScanRequestKind::Subtree ? request->targetPath : request->rootPath;
@@ -1114,7 +1117,9 @@ DWORD WINAPI createObjects(LPVOID lpParam)
             request->kind == ScanRequestKind::Subtree ? request->displayName : request->rootPath;
         std::wstring scanPath = ScannerPathFromRoot(scanRoot);
         DirectoryScanner scanner;
-        scanner.Scan(*result->root, scanPath, displayName, request->cancelFlag.get(), request->progress.get());
+        scanner.Scan(*result->root, scanPath, displayName, request->cancelFlag.get(), request->progress.get(),
+                     &result->outcome);
+        result->targetMissing = result->outcome == ScanOutcome::Missing;
         if (request->kind == ScanRequestKind::FullRoot && !request->cancelFlag->load()) {
             if (request->progress) {
                 request->progress->indexing.store(true, std::memory_order_relaxed);

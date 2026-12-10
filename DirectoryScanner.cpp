@@ -53,6 +53,8 @@ struct DirectoryScanner::Traversal {
     const std::atomic_bool* cancelFlag;
     ScanProgress* progress;
     ULONGLONG volumeBytes;
+    const std::wstring& excludedDirectory;
+    ScanOutcome outcome = ScanOutcome::Complete;
     ULONGLONG directories = 0;
     ULONGLONG files = 0;
     ULONGLONG bytes = 0;
@@ -75,9 +77,11 @@ struct DirectoryScanner::Traversal {
 };
 
 INT64 DirectoryScanner::Scan(DirectoryNode& node, const std::wstring& path, const std::wstring& displayName,
-                             const std::atomic_bool* cancelFlag, ScanProgress* progress)
+                             const std::atomic_bool* cancelFlag, ScanProgress* progress, ScanOutcome* outcome,
+                             const std::wstring& excludedDirectory)
 {
     if (path.empty()) {
+        if (outcome) *outcome = ScanOutcome::Failed;
         node.ClearChildren();
         node.SetName(displayName);
         node.SetSize(0);
@@ -86,11 +90,12 @@ INT64 DirectoryScanner::Scan(DirectoryNode& node, const std::wstring& path, cons
 
     std::wstring scanPath = path;
     node.SetName(displayName.empty() ? path : displayName);
-    Traversal scan{cancelFlag, progress, progress ? UsedVolumeBytes(path) : 0};
+    Traversal scan{cancelFlag, progress, progress ? UsedVolumeBytes(path) : 0, excludedDirectory};
     const INT64 size = ScanWide(node, scanPath, scan, progress && !scan.volumeBytes ? 1.0 : 0.0);
     if (progress) {
         scan.Publish(true);
     }
+    if (outcome) *outcome = IsCanceled(cancelFlag) ? ScanOutcome::Canceled : scan.outcome;
     return size;
 }
 
@@ -101,6 +106,11 @@ INT64 DirectoryScanner::ScanChild(DirectoryNode& parent, std::wstring& path, con
     child->SetName(name);
     const size_t pathLength = path.size();
     path.append(name);
+    if (!scan.excludedDirectory.empty() && _wcsicmp(path.c_str(), scan.excludedDirectory.c_str()) == 0) {
+        path.resize(pathLength);
+        parent.RemoveLastChild();
+        return 0;
+    }
     path.push_back(L'\\');
     const INT64 size = ScanWide(*child, path, scan, share);
     path.resize(pathLength);
@@ -129,9 +139,17 @@ INT64 DirectoryScanner::ScanWide(DirectoryNode& node, std::wstring& path, Traver
     WIN32_FIND_DATAW findData;
     HANDLE first = FindFirstFileExW(path.c_str(), FindExInfoBasic, &findData, FindExSearchNameMatch, nullptr,
                                     FIND_FIRST_EX_LARGE_FETCH);
+    const DWORD openError = first == INVALID_HANDLE_VALUE ? GetLastError() : ERROR_SUCCESS;
     path.resize(pathLength);
 
     if (first == INVALID_HANDLE_VALUE) {
+        if (!node.Parent()) {
+            const DWORD attributes = GetFileAttributesW(path.c_str());
+            if (openError == ERROR_PATH_NOT_FOUND || (openError == ERROR_FILE_NOT_FOUND &&
+                attributes == INVALID_FILE_ATTRIBUTES)) scan.outcome = ScanOutcome::Missing;
+            else if (openError != ERROR_FILE_NOT_FOUND || !(attributes & FILE_ATTRIBUTE_DIRECTORY))
+                scan.outcome = ScanOutcome::Failed;
+        }
         scan.finished += share;
         node.SetSize(0);
         return 0;
@@ -166,6 +184,7 @@ INT64 DirectoryScanner::ScanWide(DirectoryNode& node, std::wstring& path, Traver
         }
     } while (FindNextFileW(first, &findData));
 
+    if (!node.Parent() && GetLastError() != ERROR_NO_MORE_FILES) scan.outcome = ScanOutcome::Failed;
     FindClose(first);
     if (!subfolders.empty()) {
         const double childShare = share / subfolders.size();

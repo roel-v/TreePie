@@ -7,6 +7,8 @@
 
 class DirectoryNode;
 
+enum class ScanOutcome { Complete, Missing, Failed, Canceled };
+
 struct ScanProgress {
     const ULONGLONG started = GetTickCount64();
     std::atomic<ULONGLONG> directories{0};
@@ -18,7 +20,8 @@ struct ScanProgress {
 class DirectoryScanner {
 public:
     INT64 Scan(DirectoryNode& node, const std::wstring& path, const std::wstring& displayName,
-               const std::atomic_bool* cancelFlag = nullptr, ScanProgress* progress = nullptr);
+               const std::atomic_bool* cancelFlag = nullptr, ScanProgress* progress = nullptr,
+               ScanOutcome* outcome = nullptr, const std::wstring& excludedDirectory = {});
 
 private:
     struct Traversal;
