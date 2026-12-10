@@ -226,6 +226,7 @@ void DrawTreePieScene(TreePieApp& app, const std::wstring& statusText)
             g.MeasureString(size.c_str(), -1, &headingFont, PointF(0, 0), &sizeBounds);
             const float sizeWidth = std::ceil(sizeBounds.Width) + 2;
             const float pathWidth = headingWidth - sizeWidth - 36;
+            float sizeLeft = 12;
             if (pathWidth > 0) {
                 StringFormat format;
                 format.SetLineAlignment(StringAlignmentCenter);
@@ -241,11 +242,12 @@ void DrawTreePieScene(TreePieApp& app, const std::wstring& statusText)
                 RectF pathBounds;
                 g.MeasureString(path.c_str(), -1, &headingFont, PointF(0, 0), &pathBounds);
                 const auto& pathFont = pathBounds.Width > pathWidth ? compactFont : headingFont;
-                g.DrawString(wrappedPath.c_str(), -1, &pathFont, RectF(12, 0, pathWidth, (float)headingHeight),
-                             &format, &brush);
+                const RectF layout(12, 0, pathWidth, static_cast<float>(headingHeight));
+                g.MeasureString(wrappedPath.c_str(), -1, &pathFont, layout, &format, &pathBounds);
+                g.DrawString(wrappedPath.c_str(), -1, &pathFont, layout, &format, &brush);
+                sizeLeft += (std::min)(pathWidth, std::ceil(pathBounds.Width)) + 8;
             }
-            Label(g, size, RectF(headingWidth - 12 - sizeWidth, 0, sizeWidth, (float)headingHeight), 20,
-                  ink, StringAlignmentFar, true);
+            Label(g, size, RectF(sizeLeft, 0, sizeWidth, (float)headingHeight), 20, ink, StringAlignmentNear, true);
         }
         Composite(heading, left, 0, w, h);
     }
