@@ -59,5 +59,3 @@ public:
     HDC hDC;
     HGLRC hRC;
 };
-
-void glPrint(const char* fmt, ...);

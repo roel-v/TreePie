@@ -150,9 +150,13 @@
     <ClCompile Include="DirectoryScanner.cpp" />
     <ClCompile Include="main.cpp" />
     <ClCompile Include="OpenGLRadialRenderer.cpp" />
+    <ClCompile Include="OpenGLScene.cpp" />
+    <ClCompile Include="OpenGLText.cpp" />
+    <ClCompile Include="OpenGLView.cpp" />
     <ClCompile Include="PathUtils.cpp" />
     <ClCompile Include="OpenfileBox.cpp" />
     <ClCompile Include="RadialLayout.cpp" />
+    <ClCompile Include="RefreshScheduler.cpp" />
     <ClCompile Include="ScanCoordinator.cpp" />
     <ClCompile Include="Splash.cpp" />
     <ClCompile Include="TreePieApp.cpp" />
@@ -167,9 +171,13 @@
     <ClInclude Include="DirectoryScanner.h" />
     <ClInclude Include="main.h" />
     <ClInclude Include="OpenGLRadialRenderer.h" />
+    <ClInclude Include="OpenGLScene.h" />
+    <ClInclude Include="OpenGLText.h" />
+    <ClInclude Include="OpenGLView.h" />
     <ClInclude Include="PathUtils.h" />
     <ClInclude Include="OpenfileBox.h" />
     <ClInclude Include="RadialLayout.h" />
+    <ClInclude Include="RefreshScheduler.h" />
     <ClInclude Include="ScanCoordinator.h" />
     <ClInclude Include="TreePieApp.h" />
     <ClInclude Include="resource.h" />

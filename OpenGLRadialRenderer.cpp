@@ -1,15 +1,13 @@
 #include "OpenGLRadialRenderer.h"
 
 #include "DirectoryNode.h"
+#include "OpenGLText.h"
 #include "Utf8.h"
-#include "main.h"
 
 #include <windows.h>
 #include <GL/gl.h>
 #include <GL/glu.h>
 #include <time.h>
-
-extern winmain gW;
 
 namespace {
 const int kPaletteLength = 28;
@@ -79,8 +77,22 @@ void ApplyDirtyTint(const DirectoryNode& node, int& r, int& g, int& b)
 }
 } // namespace
 
+OpenGLRadialRenderer::OpenGLRadialRenderer()
+    : window_(0)
+{
+}
+
+void OpenGLRadialRenderer::SetWindow(HWND window)
+{
+    window_ = window;
+}
+
 void OpenGLRadialRenderer::StatusMessage(DirectoryNode& node, const char* message, const char* centerMessage)
 {
+    if (!window_) {
+        return;
+    }
+
     glColor3ub(155, 67, 120);
 
     glMatrixMode(GL_PROJECTION);
@@ -88,7 +100,7 @@ void OpenGLRadialRenderer::StatusMessage(DirectoryNode& node, const char* messag
     glLoadIdentity();
 
     RECT rect;
-    GetClientRect(gW.hWnd, &rect);
+    GetClientRect(window_, &rect);
     glOrtho(rect.left, rect.right, rect.top, rect.bottom, -1, 1);
 
     glMatrixMode(GL_MODELVIEW);
