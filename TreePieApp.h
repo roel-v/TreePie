@@ -2,10 +2,8 @@
 
 #include "DirectoryModel.h"
 #include "OpenGLRadialRenderer.h"
-#include "RefreshScheduler.h"
 #include "ReviewPanel.h"
 #include "ScanSession.h"
-#include "WatchCoordinator.h"
 #include "main.h"
 
 #include <windows.h>
@@ -22,6 +20,7 @@ public:
     OpenGLRadialRenderer radialRenderer;
     ReviewPanel review;
     ScanSession session;
+    bool UpdateHover(LPARAM position);
     std::wstring ViewedPath() const;
     void RestorePublishedView(const std::wstring& path);
     VolumeSpace volumeSpace;

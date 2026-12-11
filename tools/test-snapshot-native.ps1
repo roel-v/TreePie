@@ -14,6 +14,10 @@ try {
     if($LASTEXITCODE){throw 'Publication test build failed'}
     & ./publication-test.exe
     if($LASTEXITCODE){throw 'Tree publication test failed'}
+    & cl @common "$repo/tools/test-radial-layout.cpp" "$repo/RadialLayout.cpp" /Fe:layout-test.exe
+    if($LASTEXITCODE){throw 'Layout test build failed'}
+    & ./layout-test.exe
+    if($LASTEXITCODE){throw 'Independent layout test failed'}
     & cl @common "$repo/tools/test-refresh-order.cpp" "$repo/RefreshScheduler.cpp" "$repo/ScanCoordinator.cpp" "$repo/DirectoryModel.cpp" "$repo/PathUtils.cpp" user32.lib /Fe:refresh-test.exe
     if($LASTEXITCODE){throw 'Refresh ordering test build failed'}
     & ./refresh-test.exe

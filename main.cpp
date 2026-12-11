@@ -37,7 +37,6 @@ Copyright (c) 2001/2009, Marco Borgna (mailto:borgna.marco@gmail.com)
 #include "WatchCoordinator.h"
 #include "Watcher.h"
 
-#include <numbers>
 #include <ctime>
 #include <filesystem>
 #include <memory>
@@ -63,13 +62,21 @@ LRESULT CALLBACK MainWndProc(HWND, UINT, WPARAM, LPARAM);
 #define FIND 2
 #define WM_SHELLNOTIFY WM_USER + 2
 
-bool UpdateHover(HWND window, LPARAM position);
 GLvoid drawScene(GLvoid);
 
 
 TreePieApp g_app;
 
 namespace {
+void SetTitle(HWND window, const std::wstring& title)
+{
+    static std::wstring previous;
+    if (title != previous) {
+        SetWindowTextW(window, title.c_str());
+        previous = title;
+    }
+}
+
 std::wstring pressedPath;
 bool pressedWatch = false;
 
@@ -95,24 +102,6 @@ void ApplyPendingReviewClick(HWND window)
 
 }
 
-std::wstring TreePieApp::ViewedPath() const
-{
-    return created && currentDirectory ? currentDirectory->FullPath() : L"";
-}
-
-void TreePieApp::RestorePublishedView(const std::wstring& path)
-{
-    currentDirectory = path.empty() ? nullptr : directoryModel.FindNearestIndexedDirectory(path);
-    if (!currentDirectory) currentDirectory = directoryModel.Root();
-    foundDirectory = nullptr;
-    radialRenderer.Invalidate();
-    POINT pt;
-    const auto window = this->window.hWnd;
-    if (GetCursorPos(&pt) && WindowFromPoint(pt) == window && ScreenToClient(window, &pt) &&
-        !review.CoversPoint(pt)) {
-        UpdateHover(window, MAKELPARAM(pt.x, pt.y));
-    }
-}
 int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR lpCmdLine, int nCmdShow)
 {
     UNREFERENCED_PARAMETER(hPrevInstance);
@@ -238,34 +227,6 @@ void manage_WM_SIZE(HWND hWnd, WPARAM wParam, LPARAM lParam)
     drawScene();
 }
 
-bool UpdateHover(HWND window, LPARAM position)
-{
-    RECT rect;
-    GetClientRect(window, &rect);
-    if (!rect.right || !rect.bottom || !g_app.currentDirectory) {
-        return false;
-    }
-    const double unitsPerPixel = g_app.projectionWidth / rect.right;
-    const double x = (GET_X_LPARAM(position) - rect.right * 0.5) * unitsPerPixel;
-    const double y = (rect.bottom * 0.5 - GET_Y_LPARAM(position)) * unitsPerPixel;
-    double angle = atan2(x, y) * 180.0 / std::numbers::pi;
-    if (angle < 0.0) {
-        angle += 360.0;
-    }
-    const bool overChrome = GET_Y_LPARAM(position) >= rect.bottom - ChartMetrics::inspectorHeight ||
-        (g_app.currentDirectory->Parent() && GET_X_LPARAM(position) < ChartMetrics::parentWidth && GET_Y_LPARAM(position) < ChartMetrics::parentHeight);
-    DirectoryNode* hit = overChrome ? nullptr : g_app.radialRenderer.HitTest(*g_app.currentDirectory, sqrt(x * x + y * y), angle);
-    if (hit == g_app.foundDirectory) {
-        return false;
-    }
-    if (!g_app.foundDirectory && hit) {
-        TRACKMOUSEEVENT tracking = {sizeof(tracking), TME_LEAVE, window, 0};
-        TrackMouseEvent(&tracking);
-    }
-    g_app.foundDirectory = hit;
-    return true;
-}
-
 void startup()
 {
     DrawTreePieStartupScreen(g_app, g_app.session.WatcherStatusText());
@@ -297,7 +258,7 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 
     case WM_RBUTTONDOWN:
         if (g_app.created) {
-            if (UpdateHover(hWnd, lParam)) {
+            if (g_app.UpdateHover(lParam)) {
                 drawScene();
             }
             if (g_app.foundDirectory) {
@@ -380,7 +341,7 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
     case WM_LBUTTONDOWN:
         if (g_app.created) {
             ApplyPendingReviewClick(hWnd);
-            UpdateHover(hWnd, lParam);
+            g_app.UpdateHover(lParam);
             pressedWatch = OverWatchControl(hWnd, lParam);
             pressedPath = g_app.foundDirectory ? g_app.foundDirectory->FullPath() : L"";
         }
@@ -398,7 +359,7 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
             g_app.foundDirectory = nullptr;
             drawScene();
         } else if (g_app.created && !pressedPath.empty()) {
-            UpdateHover(hWnd, lParam);
+            g_app.UpdateHover(lParam);
             if (g_app.foundDirectory && pressedPath == g_app.foundDirectory->FullPath()) {
                 pendingReviewPath = pressedPath;
                 if (!SetTimer(hWnd, TIMER_REVIEW_CLICK, GetDoubleClickTime(), nullptr))
@@ -413,11 +374,11 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
             KillTimer(hWnd, TIMER_REVIEW_CLICK);
             pressedPath.clear();
             pendingReviewPath.clear();
-            UpdateHover(hWnd, lParam);
+            g_app.UpdateHover(lParam);
 
-            if (g_app.foundDirectory && g_app.foundDirectory->Step() != 1) {
+            if (g_app.foundDirectory && g_app.foundDirectory != g_app.currentDirectory) {
                 g_app.currentDirectory = g_app.foundDirectory;
-            } else if (g_app.foundDirectory && g_app.foundDirectory->Step() == 1) {
+            } else if (g_app.foundDirectory) {
                 g_app.currentDirectory = g_app.directoryModel.Root();
             }
 
@@ -429,7 +390,7 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
         break;
 
     case WM_MOUSEMOVE:
-        if (g_app.created && UpdateHover(hWnd, lParam)) {
+        if (g_app.created && g_app.UpdateHover(lParam)) {
             InvalidateRect(hWnd, nullptr, FALSE);
         }
         break;
@@ -514,5 +475,21 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 
 GLvoid drawScene(GLvoid)
 {
-    DrawTreePieScene(g_app, g_app.session.CurrentStatusText());
+    if (!g_app.currentDirectory) return;
+    RECT rect{};
+    GetClientRect(g_app.window.hWnd, &rect);
+    const int w = rect.right, h = rect.bottom;
+    if (!w || !h) {
+        return;
+    }
+    const auto* row = g_app.review.Frame(w, h);
+    const bool reviewing = !g_app.review.list.Rows().empty();
+    const double scale = ChartMetrics::PixelsPerUnit(w, h, reviewing);
+    if (g_app.projectionWidth != w / scale)
+        ResizeOpenGLViewport(0, 0, w, h, g_app.projectionWidth, reviewing);
+    auto* hovered = row ? g_app.directoryModel.FindIndexedDirectory(row->path) : g_app.foundDirectory;
+    auto& current = row && hovered ? g_app.radialRenderer.PreviewRoot(*g_app.currentDirectory, *hovered)
+                                   : *g_app.currentDirectory;
+    SetTitle(g_app.window.hWnd, L"TreePie   |   " + g_app.currentDirectory->FullPath());
+    DrawTreePieScene(g_app, current, hovered, w, h, scale, g_app.session.CurrentStatusText());
 }

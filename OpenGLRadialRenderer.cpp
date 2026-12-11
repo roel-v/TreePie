@@ -17,21 +17,17 @@ constexpr RGB hoverColor{174, 34, 102};
 constexpr RGB palette[] = {{24, 126, 117}, {98, 129, 173}, {200, 149, 53},
                            {135, 150, 73}, {46, 143, 148}, {113, 123, 164}};
 
-RGB BranchColor(const DirectoryNode& node)
+RGB BranchColor(const RadialLayout::Sector& sector)
 {
-    if (node.Step() == 1) {
+    if (!sector.depth) {
         return {247, 248, 249};
     }
-    const DirectoryNode* branch = &node;
-    while (branch->Step() > 2) {
-        branch = branch->Parent();
-    }
     unsigned hash = 2166136261u;
-    for (wchar_t ch : branch->Name()) {
+    for (wchar_t ch : sector.branch->Name()) {
         hash = (hash ^ ch) * 16777619u;
     }
     const auto base = palette[hash % _countof(palette)];
-    const int tint = (std::min)(node.Step() - 2, 8) * 3;
+    const int tint = static_cast<int>((std::min<size_t>)(sector.depth - 1, 8)) * 3;
     auto shade = [tint](int c) { return c + (255 - c) * tint / 100; };
     return {shade(base.r), shade(base.g), shade(base.b)};
 }
@@ -168,8 +164,8 @@ void OpenGLRadialRenderer::DrawSector(const RadialLayout::Sector& sector, bool l
     GLint slices = static_cast<GLint>(sweepAngle / 3.0);
     slices = (slices > 1 ? slices : 2);
 
-    auto [r, g, b] = lit ? hoverColor : BranchColor(node);
-    if (!lit && node.Step() > 1) {
+    auto [r, g, b] = lit ? hoverColor : BranchColor(sector);
+    if (!lit && sector.depth > 0) {
         ApplyDirtyTint(node, r, g, b);
         const double age = std::difftime(std::time(nullptr), node.ActivityTime());
         if (age >= 0 && age < 10) {
@@ -366,17 +362,18 @@ void OpenGLRadialRenderer::Highlight(const DirectoryNode& node)
     glPopClientAttrib();
     glPopAttrib();
 }
-DirectoryNode* OpenGLRadialRenderer::HitTest(DirectoryNode& root, double radius, double angle)
+const RadialLayout::Sector* OpenGLRadialRenderer::HitTest(DirectoryNode& root, double radius, double angle)
 {
     Prepare(root);
     return layout_.HitTest(radius, angle);
 }
 
-COLORREF OpenGLRadialRenderer::Swatch(const DirectoryNode& node)
+COLORREF OpenGLRadialRenderer::Swatch(const DirectoryNode& node) const
 {
-    if (node.Step() == 1) {
+    const auto index = layout_.IndexOf(node);
+    if (!index || index == layout_.Sectors().size()) {
         return RGB(0, 75, 73);
     }
-    const auto c = BranchColor(node);
+    const auto c = BranchColor(layout_.Sectors()[index]);
     return RGB(c.r, c.g, c.b);
 }

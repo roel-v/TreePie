@@ -5,7 +5,7 @@
 #include <utility>
 
 DirectoryNode::DirectoryNode()
-    : parent_(0), size_(0), startAngle_(0.0), sweepAngle_(360.0), step_(1), activityTime_(0),
+    : parent_(0), size_(0), activityTime_(0),
       directDirty_(false), aggregateDirty_(false)
 {
 }
@@ -143,28 +143,6 @@ void DirectoryNode::SetSize(INT64 size)
 INT64 DirectoryNode::Size() const
 {
     return size_;
-}
-
-void DirectoryNode::SetLayout(double startAngle, double sweepAngle, int step)
-{
-    startAngle_ = startAngle;
-    sweepAngle_ = sweepAngle;
-    step_ = step;
-}
-
-double DirectoryNode::StartAngle() const
-{
-    return startAngle_;
-}
-
-double DirectoryNode::SweepAngle() const
-{
-    return sweepAngle_;
-}
-
-int DirectoryNode::Step() const
-{
-    return step_;
 }
 
 void DirectoryNode::SetActivity()

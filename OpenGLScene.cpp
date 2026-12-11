@@ -77,15 +77,6 @@ std::wstring SizeText(ULONGLONG bytes)
     return result;
 }
 
-void SetTitle(HWND window, const std::wstring& title)
-{
-    static std::wstring previous;
-    if (title != previous) {
-        SetWindowTextW(window, title.c_str());
-        previous = title;
-    }
-}
-
 void ClearCanvas()
 {
     glClearColor(canvas.GetR() / 255.f, canvas.GetG() / 255.f, canvas.GetB() / 255.f, 1);
@@ -102,7 +93,6 @@ void DrawTreePieStartupScreen(TreePieApp& app, const std::wstring& watchStatus)
         return;
     }
     ClearCanvas();
-    SetTitle(app.window.hWnd, L"TreePie");
     const auto* progress = app.session.Progress();
     const auto& path = app.session.RootPath();
     const bool showStatus = !app.session.status.empty() && (!progress || app.session.status != L"Scanning...");
@@ -149,29 +139,9 @@ void DrawTreePieStartupScreen(TreePieApp& app, const std::wstring& watchStatus)
     SwapBuffers(app.window.hDC);
 }
 
-void DrawTreePieScene(TreePieApp& app, const std::wstring& statusText)
+void DrawTreePieScene(TreePieApp& app, DirectoryNode& current, DirectoryNode* hovered, int w, int h,
+                      double scale, const std::wstring& statusText)
 {
-    if (!app.currentDirectory) {
-        app.currentDirectory = app.directoryModel.Root();
-    }
-    if (!app.currentDirectory) {
-        return;
-    }
-    RECT rect{};
-    GetClientRect(app.window.hWnd, &rect);
-    const int w = rect.right, h = rect.bottom;
-    if (!w || !h) {
-        return;
-    }
-    const auto* row = app.review.Frame(w, h);
-    const bool reviewing = !app.review.list.Rows().empty();
-    const double scale = ChartMetrics::PixelsPerUnit(w, h, reviewing);
-    if (app.projectionWidth != w / scale)
-        ResizeOpenGLViewport(0, 0, w, h, app.projectionWidth, reviewing);
-    auto* hovered = row ? app.directoryModel.FindIndexedDirectory(row->path) : app.foundDirectory;
-    auto& current = row && hovered ? app.radialRenderer.PreviewRoot(*app.currentDirectory, *hovered)
-                                   : *app.currentDirectory;
-    SetTitle(app.window.hWnd, L"TreePie   |   " + app.currentDirectory->FullPath());
     ClearCanvas();
     glPushMatrix();
     glTranslated(0, 0, -0.9);

@@ -36,11 +36,6 @@ public:
     void SetSize(INT64 size);
     INT64 Size() const;
 
-    void SetLayout(double startAngle, double sweepAngle, int step);
-    double StartAngle() const;
-    double SweepAngle() const;
-    int Step() const;
-
     void SetActivity();
     time_t ActivityTime() const;
 
@@ -55,9 +50,6 @@ private:
     DirectoryNode* parent_;
     std::wstring name_;
     INT64 size_;
-    double startAngle_;
-    double sweepAngle_;
-    int step_;
     time_t activityTime_;
     bool directDirty_;
     bool aggregateDirty_;

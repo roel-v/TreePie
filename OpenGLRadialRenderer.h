@@ -10,12 +10,12 @@ public:
 
     void Invalidate() { root_ = nullptr; }
     void Resize() { viewportWidth_ = 0; }
-    static COLORREF Swatch(const DirectoryNode& node);
+    COLORREF Swatch(const DirectoryNode& node) const;
     void Release();
     void DrawChart(DirectoryNode& root, double pixelsPerUnit);
     void Highlight(const DirectoryNode& node);
     DirectoryNode& PreviewRoot(DirectoryNode& current, DirectoryNode& target);
-    DirectoryNode* HitTest(DirectoryNode& root, double radius, double angle);
+    const RadialLayout::Sector* HitTest(DirectoryNode& root, double radius, double angle);
 
 private:
     struct GlowVertex {
