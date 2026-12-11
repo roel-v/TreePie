@@ -8,6 +8,7 @@
 
 #include <atomic>
 #include <future>
+#include <mutex>
 #include <memory>
 #include <string>
 #include <vector>
@@ -21,13 +22,13 @@ struct ScanRequest {
     std::shared_future<void> watcherReady;
     bool trySnapshot = false;
     HWND notifyWindow;
+    std::mutex* deliveryLock; // Owned by the session until all workers have joined.
     ScanRequestKind kind;
     unsigned long generation;
     std::wstring rootPath;
     std::wstring targetPath;
     std::wstring targetParentPath;
     std::wstring displayName;
-    INT64 oldTargetSize;
     std::shared_ptr<std::atomic_bool> cancelFlag;
     std::shared_ptr<ScanProgress> progress;
 };
@@ -51,7 +52,6 @@ struct ScanResult {
     std::wstring targetPath;
     std::wstring targetParentPath;
     std::wstring status;
-    INT64 oldTargetSize;
     bool targetMissing;
     bool canceled;
 };

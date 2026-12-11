@@ -22,7 +22,7 @@ $app=$null
 $gate=$null
 $lock=$null
 function launch($path) {
-    $script:app=Start-Process $Exe -ArgumentList ('"'+$path+'"') -PassThru
+    $script:app=Start-Process $Exe -ArgumentList '--no-watch', ('"'+$path+'"') -PassThru
 }
 function waitFor($condition,$description){
     $timer=[Diagnostics.Stopwatch]::StartNew()

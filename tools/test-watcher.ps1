@@ -33,6 +33,7 @@ public class WatchSmoke {
   [DllImport("user32", SetLastError=true)] public static extern IntPtr SendMessageTimeout(IntPtr w,uint m,IntPtr a,IntPtr b,uint flags,uint timeout,out IntPtr result);
   [DllImport("user32")] public static extern bool PostMessage(IntPtr w,uint m,IntPtr a,IntPtr b);
   [DllImport("user32")] public static extern bool UpdateWindow(IntPtr window);
+  [DllImport("user32")] public static extern bool SetWindowPos(IntPtr w,IntPtr order,int x,int y,int width,int height,uint flags);
   [DllImport("dwmapi")] static extern int DwmFlush();
   [DllImport("user32",CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr w,System.Text.StringBuilder name,int length);
   public static bool IsChartWindow(IntPtr window) {
@@ -180,7 +181,10 @@ public class WatchSmoke {
 }
 '@
 function Test-Watcher($configuration, $fixture, [bool]$busy) {
-    $exe = Join-Path $BuildRoot "$configuration/TreePie.exe"
+    $appDir = [IO.Directory]::CreateDirectory((Join-Path $scratch $configuration))
+    $exe = Join-Path $appDir.FullName 'TreePie.exe'
+    Copy-Item (Join-Path $BuildRoot "$configuration/TreePie.exe") $exe -Force
+    Copy-Item (Join-Path $repo 'installer/TreePie.portable') $appDir.FullName -Force
     if ([WatchSmoke]::Watched($fixture)) { throw 'Fixture already in use' }
     $writer = if ($busy) { [WatchSmoke]::Churn((Join-Path $fixture 'module-1')) }
     $app = $null
@@ -197,6 +201,7 @@ function Test-Watcher($configuration, $fixture, [bool]$busy) {
         } until ([WatchSmoke]::IsChartWindow($app.MainWindowHandle) -and [WatchSmoke]::Watched($fixture) -and
                  ($busy -or $app.MainWindowTitle.EndsWith($fixture)))
         $window = $app.MainWindowHandle
+        if (![WatchSmoke]::SetWindowPos($window,[IntPtr](-1),48,48,1056,788,16)) { throw 'Could not position the test window' }
         if ($busy) {
             $max = 0
             $count = 0

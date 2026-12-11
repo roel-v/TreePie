@@ -27,7 +27,7 @@ class DirectoryModel;
 
 class RefreshScheduler {
 public:
-    RefreshScheduler();
+    explicit RefreshScheduler(decltype(&GetTickCount64) clock = GetTickCount64);
 
     RefreshSchedulerState State() const;
     std::wstring StatusText() const;
@@ -58,7 +58,7 @@ public:
         std::wstring& scanStatus);
 
 private:
-    static ULONGLONG Now();
+    decltype(&GetTickCount64) clock_;
     static std::wstring FormatSeconds(ULONGLONG milliseconds);
     static size_t WatcherBatchPressure(const WatcherEventBatch& batch);
 

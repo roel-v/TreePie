@@ -4,7 +4,7 @@
 #include "OpenGLRadialRenderer.h"
 #include "RefreshScheduler.h"
 #include "ReviewPanel.h"
-#include "ScanCoordinator.h"
+#include "ScanSession.h"
 #include "WatchCoordinator.h"
 #include "main.h"
 
@@ -21,11 +21,10 @@ public:
     DirectoryNode* currentDirectory;
     OpenGLRadialRenderer radialRenderer;
     ReviewPanel review;
-    ScanCoordinator scanCoordinator;
+    ScanSession session;
+    std::wstring ViewedPath() const;
+    void RestorePublishedView(const std::wstring& path);
     VolumeSpace volumeSpace;
-    std::wstring scanStatus;
-    WatchCoordinator watchCoordinator;
-    RefreshScheduler refreshScheduler;
     winmain window;
     bool created;
     bool animate;

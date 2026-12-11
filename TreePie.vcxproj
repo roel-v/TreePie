@@ -163,6 +163,8 @@
     <ClCompile Include="OpenfileBox.cpp" />
     <ClCompile Include="RadialLayout.cpp" />
     <ClCompile Include="RefreshScheduler.cpp" />
+    <ClCompile Include="ScanSession.cpp" />
+    <ClCompile Include="ScanWorker.cpp" />
     <ClCompile Include="ScanCoordinator.cpp" />
     <ClCompile Include="Splash.cpp" />
     <ClCompile Include="TreePieApp.cpp" />
@@ -191,6 +193,8 @@
     <ClInclude Include="OpenfileBox.h" />
     <ClInclude Include="RadialLayout.h" />
     <ClInclude Include="RefreshScheduler.h" />
+    <ClInclude Include="ScanSession.h" />
+    <ClInclude Include="ScanWorker.h" />
     <ClInclude Include="ScanCoordinator.h" />
     <ClInclude Include="TreePieApp.h" />
     <ClInclude Include="resource.h" />

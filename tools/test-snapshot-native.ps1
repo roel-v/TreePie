@@ -14,6 +14,10 @@ try {
     if($LASTEXITCODE){throw 'Publication test build failed'}
     & ./publication-test.exe
     if($LASTEXITCODE){throw 'Tree publication test failed'}
+    & cl @common "$repo/tools/test-refresh-order.cpp" "$repo/RefreshScheduler.cpp" "$repo/ScanCoordinator.cpp" "$repo/DirectoryModel.cpp" "$repo/PathUtils.cpp" user32.lib /Fe:refresh-test.exe
+    if($LASTEXITCODE){throw 'Refresh ordering test build failed'}
+    & ./refresh-test.exe
+    if($LASTEXITCODE){throw 'Refresh ordering test failed'}
     & cl @common "$repo/tools/test-scan-outcome.cpp" "$repo/DirectoryScanner.cpp" "$repo/CacheIdentity.cpp" advapi32.lib shell32.lib /Fe:scan-test.exe
     if($LASTEXITCODE){throw 'Scanner test build failed'}
     & ./scan-test.exe (Join-Path $output ([guid]::NewGuid().ToString('N')))

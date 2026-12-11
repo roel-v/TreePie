@@ -15,8 +15,9 @@ const ULONGLONG kMaxCooldownMilliseconds = 3 * kSchedulerCooldownMilliseconds;
 const size_t kMaxPartialRepairsPerCycle = 1;
 } // namespace
 
-RefreshScheduler::RefreshScheduler()
-    : state_(RefreshSchedulerState::Idle)
+RefreshScheduler::RefreshScheduler(decltype(&GetTickCount64) clock)
+    : clock_(clock)
+    , state_(RefreshSchedulerState::Idle)
     , quietUntilTick_(0)
     , uncertainDirty_(false)
     , repairOverflow_(false)
@@ -30,7 +31,7 @@ RefreshSchedulerState RefreshScheduler::State() const
 
 std::wstring RefreshScheduler::StatusText() const
 {
-    const ULONGLONG now = Now();
+    const ULONGLONG now = clock_();
     switch (state_) {
     case RefreshSchedulerState::Idle:
         return std::wstring();
@@ -122,7 +123,7 @@ bool RefreshScheduler::QueuePartialRepairCandidateForWatcherEvent(
 
 bool RefreshScheduler::AccountWatcherBatch(const WatcherEventBatch& batch, HWND timerWindow)
 {
-    const ULONGLONG now = Now();
+    const ULONGLONG now = clock_();
     const size_t rollingEventCount = AddEventPressure(WatcherBatchPressure(batch), now);
     if (rollingEventCount > kSchedulerStormEventThreshold) {
         EnterCooldown(timerWindow, now);
@@ -196,7 +197,7 @@ void RefreshScheduler::NoteScanStarted(bool fullScan, HWND timerWindow)
 
 void RefreshScheduler::NotePartialRefreshFailed(HWND timerWindow)
 {
-    EnterCooldown(timerWindow, Now());
+    EnterCooldown(timerWindow, clock_());
 }
 
 void RefreshScheduler::Reset(HWND timerWindow)
@@ -219,7 +220,7 @@ RefreshSchedulerTimerResult RefreshScheduler::HandleTimer(
     const std::function<bool(DirectoryNode*)>& startSubtreeScan,
     std::wstring& scanStatus)
 {
-    const ULONGLONG now = Now();
+    const ULONGLONG now = clock_();
     if (quietUntilTick_ != 0 && now < quietUntilTick_) {
         ScheduleTimer(timerWindow, now);
         return RefreshSchedulerTimerResult::None;
@@ -252,10 +253,6 @@ RefreshSchedulerTimerResult RefreshScheduler::HandleTimer(
     return RefreshSchedulerTimerResult::RedrawDirty;
 }
 
-ULONGLONG RefreshScheduler::Now()
-{
-    return GetTickCount64();
-}
 
 std::wstring RefreshScheduler::FormatSeconds(ULONGLONG milliseconds)
 {

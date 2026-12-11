@@ -103,9 +103,9 @@ void DrawTreePieStartupScreen(TreePieApp& app, const std::wstring& watchStatus)
     }
     ClearCanvas();
     SetTitle(app.window.hWnd, L"TreePie");
-    const auto* progress = app.scanCoordinator.Progress();
-    const auto& path = app.window.commandLine;
-    const bool showStatus = !app.scanStatus.empty() && (!progress || app.scanStatus != L"Scanning...");
+    const auto* progress = app.session.Progress();
+    const auto& path = app.session.RootPath();
+    const bool showStatus = !app.session.status.empty() && (!progress || app.session.status != L"Scanning...");
     const float scale = (std::min)({1.5f, h / 380.f, w / 340.f});
     const float logo = (std::min)(w * 0.42f, h * 0.35f);
     const float block = logo + (146 + 20 * showStatus + 20 * !watchStatus.empty()) * scale;
@@ -139,7 +139,7 @@ void DrawTreePieStartupScreen(TreePieApp& app, const std::wstring& watchStatus)
             line(U2W(StartupTiming(*progress)), 22, 13);
         }
         if (showStatus) {
-            line(app.scanStatus, 20, 13);
+            line(app.session.status, 20, 13);
         }
         if (!watchStatus.empty()) {
             line(watchStatus, 20, 13);
@@ -288,7 +288,7 @@ void DrawTreePieScene(TreePieApp& app, const std::wstring& statusText)
                 ? L"Click to review   \u00b7   Double-click to zoom   \u00b7   Right-click to explore   \u00b7   F5 to rescan"
                 : statusText,
             RectF(10, 25, (std::max)(1.f, w - ChartMetrics::watchWidth - 16.f), 22), 12, secondary, StringAlignmentNear);
-        const bool watching = app.watchCoordinator.IsEnabled();
+        const bool watching = app.session.IsWatchEnabled();
         const float buttonX = static_cast<float>(w - ChartMetrics::watchWidth + 3);
         SolidBrush button(watching ? Color(202, 230, 223) : Color(227, 231, 231));
         g.FillRectangle(&button, buttonX, 26.f, ChartMetrics::watchWidth - 10.f, 20.f);
