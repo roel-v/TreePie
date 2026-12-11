@@ -190,7 +190,7 @@ void DrawTreePieScene(TreePieApp& app, const std::wstring& statusText)
         g.Clear(Color(0, 0, 0, 0));
         const bool hubHovered = hovered == &current;
         const auto& space = app.volumeSpace;
-        const float middle = side / 2.f - (space.capacity ? font * 0.8f : 0.f);
+        const float middle = side / 2.f - (space.capacity ? font * .95f : 0.f);
         Label(g, LeafName(current.Name()), RectF(0, middle - font * 1.1f, (float)side, font * 1.4f), font,
               hubHovered ? Color(255, 255, 255) : ink,
               StringAlignmentCenter, true);
@@ -198,11 +198,18 @@ void DrawTreePieScene(TreePieApp& app, const std::wstring& statusText)
               hubHovered ? Color(255, 255, 255) : secondary,
               StringAlignmentCenter);
         if (space.capacity) {
-            const auto percent = std::lround(100.0 * space.available / space.capacity);
+            const double freeFraction = (std::min)(1.0, static_cast<double>(space.available) / space.capacity);
+            const auto percent = std::lround(100.0 * freeFraction);
             const auto free = space.label + L" " + std::to_wstring(percent) + L"% free (" + SizeText(space.available) + L")";
             const float freeFont = (std::min)(font * .75f, side / (0.57f * (free.size() + 1)));
             Label(g, free, RectF(0, middle + font * 1.65f, (float)side, font * 1.25f), freeFont,
                   hubHovered ? Color(255, 255, 255) : secondary, StringAlignmentCenter);
+            const float width = side * .62f;
+            const RectF track((side - width) / 2.f, middle + font * 2.95f, width, (std::max)(2.f, font * .24f));
+            SolidBrush trackBrush(hubHovered ? Color(100, 255, 255, 255) : Color(216, 223, 224));
+            SolidBrush usedBrush(hubHovered ? Color(255, 255, 255) : Color(24, 126, 117));
+            g.FillRectangle(&trackBrush, track);
+            g.FillRectangle(&usedBrush, track.X, track.Y, width * static_cast<float>(1.0 - freeFraction), track.Height);
         }
     }
     Composite(hub, (w - side) / 2, (h - side) / 2, w, h);
