@@ -9,7 +9,7 @@ $oldTmp=$env:TMP
 Push-Location $output
 try {
     $env:TEMP=$env:TMP=$output
-    $common=@('/nologo','/std:c++17','/EHsc','/MT','/UNDEBUG',"$repo/DirectoryNode.cpp")
+    $common=@('/nologo','/std:c++latest','/EHsc','/MT','/UNDEBUG',"$repo/DirectoryNode.cpp")
     & cl @common "$repo/tools/test-scan-outcome.cpp" "$repo/DirectoryScanner.cpp" "$repo/CacheIdentity.cpp" advapi32.lib shell32.lib /Fe:scan-test.exe
     if($LASTEXITCODE){throw 'Scanner test build failed'}
     & ./scan-test.exe (Join-Path $output ([guid]::NewGuid().ToString('N')))

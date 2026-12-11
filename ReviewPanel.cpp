@@ -1,5 +1,6 @@
 #include "ReviewPanel.h"
 #include "ChartMetrics.h"
+#include "Utf8.h"
 #include <imgui.h>
 #include <imgui_impl_opengl2.h>
 #include <imgui_impl_win32.h>
@@ -43,7 +44,7 @@ void ReviewPanel::Initialize(HWND window)
     wchar_t windows[MAX_PATH];
     if (GetWindowsDirectoryW(windows, MAX_PATH)) {
         auto font = std::filesystem::path(windows) / L"Fonts" / L"segoeui.ttf";
-        if (std::filesystem::exists(font)) io.Fonts->AddFontFromFileTTF(font.u8string().c_str(), 15.f);
+        if (std::filesystem::exists(font)) io.Fonts->AddFontFromFileTTF(WideToUtf8(font.native()).c_str(), 15.f);
     }
     ImGui::StyleColorsLight();
     auto& style = ImGui::GetStyle();
@@ -79,7 +80,7 @@ void ReviewPanel::TogglePath(const std::wstring& path)
     config.MergeMode = !atlas->Fonts.empty();
     for (const auto* name : {L"msyh.ttc", L"msgothic.ttc", L"malgun.ttf"}) {
         const auto font = std::filesystem::path(windows) / L"Fonts" / name;
-        if (std::filesystem::exists(font) && atlas->AddFontFromFileTTF(font.u8string().c_str(), 15.f, &config))
+        if (std::filesystem::exists(font) && atlas->AddFontFromFileTTF(WideToUtf8(font.native()).c_str(), 15.f, &config))
             break;
     }
 }
