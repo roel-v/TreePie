@@ -12,6 +12,7 @@ Copyright (c) 2001/2009, Marco Borgna (mailto:borgna.marco@gmail.com)
 */
 
 #include "ChartMetrics.h"
+#include "WindowPlacement.h"
 #include <windows.h>
 #include <windowsx.h>
 #include <shellapi.h>
@@ -725,7 +726,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR lpCmdLin
     WS_CHILD|WS_VISIBLE,0,0,0,0,g_app.window.hWnd,NULL,hInstance,NULL);
     */
     /* show and update main window */
-    ShowWindow(g_app.window.hWnd, nCmdShow);
+    ShowTreePieWindow(g_app.window.hWnd, nCmdShow);
     InitCommonControls();
     UpdateWindow(g_app.window.hWnd);
     // complicate loop to support animation (still not implemented)
@@ -964,7 +965,11 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
         break;
 
     case WM_CLOSE:
+        SaveTreePiePlacement(hWnd);
         DestroyWindow(hWnd);
+        break;
+    case WM_ENDSESSION:
+        if (wParam) SaveTreePiePlacement(hWnd);
         break;
 
     case WM_DESTROY:

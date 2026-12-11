@@ -145,6 +145,7 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="CacheIdentity.cpp" />
+    <ClCompile Include="WindowPlacement.cpp" />
     <ClCompile Include="SnapshotStore.cpp" />
     <ClCompile Include="SnapshotWriter.cpp" />
     <ClCompile Include="CommandLineOptions.cpp" />
@@ -172,6 +173,7 @@
   <ItemGroup>
     <ClInclude Include="ChartMetrics.h" />
     <ClInclude Include="CacheIdentity.h" />
+    <ClInclude Include="WindowPlacement.h" />
     <ClInclude Include="SnapshotStore.h" />
     <ClInclude Include="SnapshotWriter.h" />
     <ClInclude Include="CommandLineOptions.h" />
