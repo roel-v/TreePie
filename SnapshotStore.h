@@ -10,6 +10,19 @@ struct SnapshotRow {
     std::wstring name;
     INT64 bytes;
 };
+struct SnapshotCapture {
+    CacheIdentity identity;
+    INT64 token;
+    INT64 captureTime;
+    std::vector<SnapshotRow> rows;
+};
+
+struct SnapshotAccess {
+    std::wstring directory;
+    INT64 token;
+    INT64 captureTime;
+};
+
 struct SavedTree {
     std::unique_ptr<DirectoryNode> root;
     INT64 captureTime = 0;

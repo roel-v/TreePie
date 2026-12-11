@@ -21,8 +21,8 @@ $db=Join-Path (Split-Path $Exe) "Cache-test-$session/snapshots-v1.sqlite"
 $app=$null
 $gate=$null
 $lock=$null
-function launch($path) {
-    $script:app=Start-Process $Exe -ArgumentList '--no-watch', ('"'+$path+'"') -PassThru
+function launch($path, $watchOption='--no-watch') {
+    $script:app=Start-Process $Exe -ArgumentList $watchOption, ('"'+$path+'"') -PassThru
 }
 function waitFor($condition,$description){
     $timer=[Diagnostics.Stopwatch]::StartNew()
@@ -83,7 +83,20 @@ try {
     $lock.Dispose()
     [CacheProbe]::Key($app.MainWindowHandle,116)
     waitFor {marker Verified} 'F5 retry after failure'
-    'Passed stale capture, cached zoom, same-byte move, subtree reuse, failed verification and F5 recovery.'
+    closeTest
+    [void]$gate.Reset()
+    launch $root '--watch'
+    waitFor {marker Cached} 'cached chart with verification in flight'
+    [CacheProbe]::Key($app.MainWindowHandle,87)
+    [void]$gate.Set()
+    waitFor {marker Verified} 'paused watch allows verification to finish'
+    $lock=[CacheLock]::CreateFile($root,1,0,[IntPtr]::Zero,3,0x02000000,[IntPtr]::Zero)
+    if($lock.IsInvalid){throw 'Completing verification reopened the paused watcher'}
+    $lock.Dispose()
+    [void]$gate.Reset()
+    [CacheProbe]::Key($app.MainWindowHandle,116)
+    closeTest # The blocked worker must exit on cancellation without opening the gate.
+    'Passed cache replacement, failed verification and retry, pause during verification, and close during F5.'
 } finally {
     if($gate){[void]$gate.Set()}
     if($lock){$lock.Dispose()}

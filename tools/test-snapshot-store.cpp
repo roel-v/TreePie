@@ -1,4 +1,5 @@
 #include "../SnapshotStore.h"
+#include "../SnapshotWriter.h"
 #include <cassert>
 #include <filesystem>
 #include <fstream>
@@ -73,6 +74,26 @@ int wmain(int argc, wchar_t** argv)
     assert(limited.Save(L"race", later, 8, empty));
     concurrent.join();
     assert(limited.Load(L"race", L"race", canceled).token == later);
+    // Queue an older delivery after a newer one. Draining on close must preserve the newer
+    // capture, an unrelated root, and retirement work even if a pending save is skipped.
+    const auto olderQueued = limited.BeginScan(), newerQueued = limited.BeginScan(), separate = limited.BeginScan();
+    {
+        sqlite3* blocker = nullptr;
+        assert(sqlite3_open16(db.c_str(), &blocker) == SQLITE_OK);
+        assert(sqlite3_exec(blocker, "BEGIN IMMEDIATE", nullptr, nullptr, nullptr) == SQLITE_OK);
+        SnapshotWriter writer;
+        CacheIdentity primary{dir.wstring(), L"queue-a"};
+        CacheIdentity secondary{dir.wstring(), L"queue-b"};
+        writer.Save({primary, newerQueued, 12, empty});
+        writer.Retire({std::make_unique<DirectoryNode>(), {}});
+        writer.Touch({dir.wstring(), later, 8});
+        writer.Save({secondary, separate, 13, empty});
+        writer.Save({primary, olderQueued, 11, empty});
+        assert(sqlite3_exec(blocker, "ROLLBACK", nullptr, nullptr, nullptr) == SQLITE_OK);
+        assert(sqlite3_close(blocker) == SQLITE_OK);
+    }
+    assert(limited.Load(L"queue-a", L"a", canceled).token == newerQueued);
+    assert(limited.Load(L"queue-b", L"b", canceled).token == separate);
     assert(SetFileAttributesW(db.c_str(), FILE_ATTRIBUTE_READONLY));
     assert(limited.BeginScan() == 0);
     assert(limited.Load(L"race", L"race", canceled).root);

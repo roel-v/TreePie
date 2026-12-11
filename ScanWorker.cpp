@@ -62,11 +62,10 @@ DWORD WINAPI RunScanWorker(LPVOID lpParam)
                     auto cached = std::make_unique<ScanResult>();
                     cached->kind = request->kind;
                     cached->generation = request->generation;
-                    cached->cached = true;
                     cached->volumeSpace = ReadVolumeSpace(ScannerPathFromRoot(request->rootPath));
                     cached->root = std::move(tree.root);
                     cached->pathIndex = DirectoryModel::BuildPathIndex(*cached->root);
-                    cached->snapshot = {identity, tree.token, tree.captureTime, {}};
+                    cached->cached = SnapshotAccess{identity.directory, tree.token, tree.captureTime};
                     PostScanResult(*request, std::move(cached));
                 }
             }
@@ -92,7 +91,7 @@ DWORD WINAPI RunScanWorker(LPVOID lpParam)
                      &result->outcome, excluded, identity.excludeFilesOnly);
         result->volumeSpace = ReadVolumeSpace(ScannerPathFromRoot(request->rootPath));
         if (token && result->outcome == ScanOutcome::Complete && !request->cancelFlag->load()) {
-            result->snapshot = {identity, token, static_cast<INT64>(std::time(nullptr)), SnapshotStore::Flatten(*result->root)};
+            result->capture = SnapshotCapture{identity, token, static_cast<INT64>(std::time(nullptr)), SnapshotStore::Flatten(*result->root)};
         }
         result->targetMissing = result->outcome == ScanOutcome::Missing;
         if (request->kind == ScanRequestKind::FullRoot && !request->cancelFlag->load()) {
@@ -111,4 +110,3 @@ DWORD WINAPI RunScanWorker(LPVOID lpParam)
 
     return 0;
 }
-

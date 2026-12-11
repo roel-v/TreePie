@@ -2,7 +2,8 @@
 
 #include "DirectoryModel.h"
 #include "DirectoryScanner.h"
-#include "SnapshotWriter.h"
+#include "SnapshotStore.h"
+#include <optional>
 
 #include <windows.h>
 
@@ -41,8 +42,8 @@ struct VolumeSpace {
 
 struct ScanResult {
     VolumeSpace volumeSpace;
-    bool cached = false;
-    SnapshotWrite snapshot;
+    std::optional<SnapshotAccess> cached;
+    std::optional<SnapshotCapture> capture;
     ScanOutcome outcome = ScanOutcome::Complete;
     ScanRequestKind kind;
     unsigned long generation;

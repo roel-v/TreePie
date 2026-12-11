@@ -26,7 +26,7 @@ try {
     if($LASTEXITCODE){throw 'Scanner test build failed'}
     & ./scan-test.exe (Join-Path $output ([guid]::NewGuid().ToString('N')))
     if($LASTEXITCODE){throw 'Scanner outcome test failed'}
-    & cl @common "$repo/tools/test-snapshot-store.cpp" "$repo/SnapshotStore.cpp" "$repo/Utf8.cpp" "/I$triplet/include" "$triplet/lib/sqlite3.lib" /Fe:store-test.exe
+    & cl @common "$repo/tools/test-snapshot-store.cpp" "$repo/SnapshotStore.cpp" "$repo/SnapshotWriter.cpp" "$repo/Utf8.cpp" "/I$triplet/include" "$triplet/lib/sqlite3.lib" /Fe:store-test.exe
     if($LASTEXITCODE){throw 'Store test build failed'}
     & ./store-test.exe (Join-Path $output ([guid]::NewGuid().ToString('N')))
     if($LASTEXITCODE){throw 'Snapshot store test failed'}

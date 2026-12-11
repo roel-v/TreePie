@@ -379,14 +379,13 @@ bool ScanSession::ApplyKnownDirectoryDeleteFromPath(const std::wstring& path)
     return ApplyKnownDirectoryDelete(targetDirectory);
 }
 
-void ScanSession::PublishScanResult(ScanResult& result)
+bool ScanSession::PublishScanResult(ScanResult& result)
 {
     if (result.kind == ScanRequestKind::Subtree) {
         if (result.targetMissing || !result.root) {
             DirectoryNode* target = app.directoryModel.FindIndexedDirectory(result.targetPath);
             if (target && target != app.directoryModel.Root()) {
-                ApplyKnownDirectoryDelete(target, L"Removed missing refreshed directory.", false);
-                InvalidateRect(app.window.hWnd, nullptr, FALSE);
+                return ApplyKnownDirectoryDelete(target, L"Removed missing refreshed directory.");
             } else {
                 if (!app.directoryModel.MarkNearestDirectoryDirtyFromPath(result.targetPath)) {
                     app.directoryModel.MarkRootDirectoryDirty();
@@ -399,32 +398,30 @@ void ScanSession::PublishScanResult(ScanResult& result)
                     this->status = L"Partial refresh failed; press F5 to rescan.";
                 }
             }
-            return;
+            return false;
         }
 
         DirectoryNode* target = app.directoryModel.FindIndexedDirectory(result.targetPath);
         DirectoryNode* parent = app.directoryModel.FindIndexedDirectory(result.targetParentPath);
-        if (!target || !parent) {
+        if (!target || !parent || target->Parent() != parent) {
             StartFullScan();
-            return;
+            return false;
         }
 
         const auto path = app.ViewedPath();
         DirectoryNode* replacement = app.directoryModel.ReplaceSubtree(*target, std::move(result.root));
         if (!replacement) {
             StartFullScan();
-            return;
+            return false;
         }
 
         app.RestorePublishedView(path);
         this->status = L"Subtree refreshed.";
-        return;
+        return true;
     }
 
     const auto previousPath = app.ViewedPath();
     app.directoryModel.SwapRoot(result.root, result.pathIndex);
-    result.snapshot.retiredRoot = std::move(result.root);
-    result.snapshot.retiredIndex = std::move(result.pathIndex);
     app.RestorePublishedView(previousPath);
     app.created = true;
 
@@ -433,7 +430,7 @@ void ScanSession::PublishScanResult(ScanResult& result)
     } else if (this->status == L"Scanning...") {
         this->status.clear();
     }
-
+    return true;
 }
 
 std::wstring ScanSession::CurrentStatusText()
@@ -447,6 +444,13 @@ std::wstring ScanSession::CurrentStatusText()
     return status;
 }
 
+void ScanSession::Discard(ScanResult& result)
+{
+    std::vector<SnapshotRow> rows;
+    if (result.capture) rows = std::move(result.capture->rows);
+    snapshotWriter.Retire({std::move(result.root), std::move(result.pathIndex), std::move(rows)});
+}
+
 void ScanSession::Accept(std::unique_ptr<ScanResult> result)
 {
     const HWND hWnd = app.window.hWnd;
@@ -455,6 +459,7 @@ void ScanSession::Accept(std::unique_ptr<ScanResult> result)
     }
 
     if (!scanCoordinator.IsCurrentResult(*result)) {
+        Discard(*result);
         return;
     }
 
@@ -465,9 +470,9 @@ void ScanSession::Accept(std::unique_ptr<ScanResult> result)
 #ifdef TREEPIE_CACHE_TEST
         SetPropW(hWnd, L"TreePie.Cached", reinterpret_cast<HANDLE>(GetTickCount64()));
 #endif
-        cachedCapture = FormatCapture(result->snapshot.captureTime);
+        cachedCapture = FormatCapture(result->cached->captureTime);
         this->status = L"Verifying...";
-        snapshotWriter.Submit(std::move(result->snapshot));
+        snapshotWriter.Touch(std::move(*result->cached), {std::move(result->root), std::move(result->pathIndex)});
         InvalidateRect(hWnd, nullptr, FALSE);
         return;
     }
@@ -480,10 +485,15 @@ void ScanSession::Accept(std::unique_ptr<ScanResult> result)
 #endif
         this->status = L"Could not verify this directory. Press F5 to retry.";
         if (!publishedFullRoot && IsWatchEnabled()) refreshScheduler.NotePartialRefreshFailed(hWnd);
+        Discard(*result);
         InvalidateRect(hWnd, nullptr, FALSE);
         return;
     }
-    PublishScanResult(*result);
+    if (!PublishScanResult(*result)) {
+        Discard(*result);
+        InvalidateRect(hWnd, nullptr, FALSE);
+        return;
+    }
 #ifdef TREEPIE_CACHE_TEST
     SetPropW(hWnd, L"TreePie.LastLive", reinterpret_cast<HANDLE>(GetTickCount64()));
 #endif
@@ -494,7 +504,9 @@ void ScanSession::Accept(std::unique_ptr<ScanResult> result)
         cachedCapture.clear();
         if (this->status == L"Verifying...") this->status.clear();
     }
-    snapshotWriter.Submit(std::move(result->snapshot));
+    RetiredTree retired{std::move(result->root), std::move(result->pathIndex)};
+    if (result->capture) snapshotWriter.Save(std::move(*result->capture), std::move(retired));
+    else snapshotWriter.Retire(std::move(retired));
 
     if (publishedFullRoot && IsWatchEnabled()) {
         if (auto batch = TakeWatcherBatch()) HandleWatcherBatch(*batch, false);
@@ -531,8 +543,15 @@ void ScanSession::Close()
         scanCoordinator.Supersede();
         MSG pending{};
         while (PeekMessage(&pending, app.window.hWnd, WM_COMPLETE, WM_COMPLETE, PM_REMOVE)) {
-            delete reinterpret_cast<ScanResult*>(pending.lParam);
+            std::unique_ptr<ScanResult> result(reinterpret_cast<ScanResult*>(pending.lParam));
+            if (result) Discard(*result);
         }
     }
     scanCoordinator.Shutdown();
+    std::unique_ptr<DirectoryNode> retired;
+    DirectoryModel::PathIndex index;
+    app.directoryModel.SwapRoot(retired, index);
+    app.currentDirectory = app.foundDirectory = nullptr;
+    app.radialRenderer.Invalidate();
+    snapshotWriter.Retire({std::move(retired), std::move(index)});
 }

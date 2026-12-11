@@ -1,5 +1,6 @@
 #pragma once
 #include "ScanCoordinator.h"
+#include "SnapshotWriter.h"
 #include "RefreshScheduler.h"
 #include "WatchCoordinator.h"
 
@@ -44,5 +45,6 @@ private:
     bool StartScanRequest(std::unique_ptr<ScanRequest> request, const std::wstring& status);
     bool StartSubtreeScan(DirectoryNode* targetDirectory);
     bool ApplyKnownDirectoryDelete(DirectoryNode* targetDirectory, const std::wstring& status = L"Removed cached directory.", bool redraw = true);
-    void PublishScanResult(ScanResult& result);
+    void Discard(ScanResult& result);
+    bool PublishScanResult(ScanResult& result);
 };
