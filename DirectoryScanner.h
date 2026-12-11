@@ -21,7 +21,8 @@ class DirectoryScanner {
 public:
     INT64 Scan(DirectoryNode& node, const std::wstring& path, const std::wstring& displayName,
                const std::atomic_bool* cancelFlag = nullptr, ScanProgress* progress = nullptr,
-               ScanOutcome* outcome = nullptr, const std::wstring& excludedDirectory = {});
+               ScanOutcome* outcome = nullptr, const std::wstring& excludedDirectory = {},
+               bool excludeFilesOnly = false);
 
 private:
     struct Traversal;

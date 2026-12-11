@@ -28,6 +28,7 @@ struct WatcherThreadContext {
     HANDLE stopEvent;
     std::promise<void> ready;
     std::wstring ignored;
+    bool ignoreFilesOnly = false;
 };
 
 HANDLE g_watcherThread = 0;
@@ -118,6 +119,10 @@ void ParseAndPostBatch(const WatcherThreadContext& context, const BYTE* buffer, 
         bool internal = !ignored.empty() && name.size() >= ignored.size() &&
             _wcsnicmp(name.data(), ignored.data(), ignored.size()) == 0 &&
             (name.size() == ignored.size() || name[ignored.size()] == L'\\');
+        if (context.ignoreFilesOnly) {
+            internal = ignored.empty() ? IsTreePieDataFile(name.c_str()) :
+                internal && name.size() > ignored.size() && IsTreePieDataFile(name.c_str() + ignored.size() + 1);
+        }
         if (!internal) batch->events.push_back(std::move(record));
 
         if (info->NextEntryOffset == 0) {
@@ -264,7 +269,9 @@ bool StartDirectoryWatcher(HWND notifyWindow, UINT_PTR timerId, const std::wstri
     context->inbox = inbox;
     context->rootPath = rootPath;
     context->generation = generation;
-    context->ignored = ResolveCacheIdentity(rootPath).excludedRelative;
+    const auto identity = ResolveCacheIdentity(rootPath);
+    context->ignored = identity.excludedRelative;
+    context->ignoreFilesOnly = identity.excludeFilesOnly;
     auto ready = context->ready.get_future().share();
     context->stopEvent = threadStopEvent;
 

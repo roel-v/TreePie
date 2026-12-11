@@ -1,6 +1,7 @@
 #include "DirectoryScanner.h"
 
 #include "DirectoryNode.h"
+#include "CacheIdentity.h"
 
 #include <atomic>
 #include <string>
@@ -54,6 +55,7 @@ struct DirectoryScanner::Traversal {
     ScanProgress* progress;
     ULONGLONG volumeBytes;
     const std::wstring& excludedDirectory;
+    bool excludeFilesOnly;
     ScanOutcome outcome = ScanOutcome::Complete;
     ULONGLONG directories = 0;
     ULONGLONG files = 0;
@@ -78,7 +80,7 @@ struct DirectoryScanner::Traversal {
 
 INT64 DirectoryScanner::Scan(DirectoryNode& node, const std::wstring& path, const std::wstring& displayName,
                              const std::atomic_bool* cancelFlag, ScanProgress* progress, ScanOutcome* outcome,
-                             const std::wstring& excludedDirectory)
+                             const std::wstring& excludedDirectory, bool excludeFilesOnly)
 {
     if (path.empty()) {
         if (outcome) *outcome = ScanOutcome::Failed;
@@ -90,7 +92,7 @@ INT64 DirectoryScanner::Scan(DirectoryNode& node, const std::wstring& path, cons
 
     std::wstring scanPath = path;
     node.SetName(displayName.empty() ? path : displayName);
-    Traversal scan{cancelFlag, progress, progress ? UsedVolumeBytes(path) : 0, excludedDirectory};
+    Traversal scan{cancelFlag, progress, progress ? UsedVolumeBytes(path) : 0, excludedDirectory, excludeFilesOnly};
     const INT64 size = ScanWide(node, scanPath, scan, progress && !scan.volumeBytes ? 1.0 : 0.0);
     if (progress) {
         scan.Publish(true);
@@ -106,7 +108,7 @@ INT64 DirectoryScanner::ScanChild(DirectoryNode& parent, std::wstring& path, con
     child->SetName(name);
     const size_t pathLength = path.size();
     path.append(name);
-    if (!scan.excludedDirectory.empty() && _wcsicmp(path.c_str(), scan.excludedDirectory.c_str()) == 0) {
+    if (!scan.excludeFilesOnly && !scan.excludedDirectory.empty() && _wcsicmp(path.c_str(), scan.excludedDirectory.c_str()) == 0) {
         path.resize(pathLength);
         parent.RemoveLastChild();
         return 0;
@@ -159,6 +161,7 @@ INT64 DirectoryScanner::ScanWide(DirectoryNode& node, std::wstring& path, Traver
     // Divide large work estimates among the children found by this enumeration.
     // Smaller branches keep streaming depth-first with no list of names to buffer.
     const bool subdivide = share >= 0.002;
+    const bool omitDataFiles = scan.excludeFilesOnly && !_wcsicmp(path.c_str(), scan.excludedDirectory.c_str());
     std::vector<std::wstring> subfolders;
     do {
         if (IsCanceled(scan.cancelFlag)) {
@@ -171,7 +174,7 @@ INT64 DirectoryScanner::ScanWide(DirectoryNode& node, std::wstring& path, Traver
             } else {
                 size += ScanChild(node, path, findData.cFileName, scan, 0.0);
             }
-        } else {
+        } else if (!omitDataFiles || !IsTreePieDataFile(findData.cFileName)) {
             const INT64 bytes = FileSize(findData);
             size += bytes;
             if (scan.progress && !(findData.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) {

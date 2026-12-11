@@ -115,7 +115,7 @@ try {
     & dotnet --roll-forward Major $wix build "$root\installer\TreePie.wxs" -arch x64 -ext $ui -culture en-US @defines -intermediateFolder "$work\obj" -o $msi
     if ($LASTEXITCODE) { throw 'WiX build failed.' }
     $zip = "$work\obj\$packageBase.zip"
-    Compress-Archive -LiteralPath "$root\Release\TreePie.exe","$work\Third-party notices.txt" -DestinationPath $zip -Force
+    Compress-Archive -LiteralPath "$root\Release\TreePie.exe","$work\Third-party notices.txt","$root\installer\TreePie.portable" -DestinationPath $zip -Force
     if ($BuildClass -ne 'local' -and ((Read-Git @('rev-parse','HEAD')) -ne $commit -or
         (Read-Git @('status','--porcelain','--untracked-files=normal')))) {
         throw 'Git source changed while building the official package.'

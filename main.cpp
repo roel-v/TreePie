@@ -1209,8 +1209,11 @@ DWORD WINAPI createObjects(LPVOID lpParam)
         }
 #endif
         DirectoryScanner scanner;
+        std::wstring excluded;
+        if (!identity.excludedRelative.empty()) excluded = scanPath + identity.excludedRelative;
+        if (identity.excludeFilesOnly) excluded = excluded.empty() ? scanPath : excluded + L"\\";
         scanner.Scan(*result->root, scanPath, displayName, request->cancelFlag.get(), request->progress.get(),
-                     &result->outcome, identity.excludedRelative.empty() ? L"" : scanPath + identity.excludedRelative);
+                     &result->outcome, excluded, identity.excludeFilesOnly);
         if (token && result->outcome == ScanOutcome::Complete && !request->cancelFlag->load()) {
             result->snapshot = {identity, token, static_cast<INT64>(std::time(nullptr)), SnapshotStore::Flatten(*result->root)};
         }

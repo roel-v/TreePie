@@ -11,6 +11,7 @@ namespace {
 struct UserCache {
     std::wstring directory;
     std::wstring acl;
+    bool besideExecutable = false;
 };
 UserCache IdentifyUser()
 {
@@ -36,16 +37,26 @@ UserCache IdentifyUser()
     if (FAILED(SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA, nullptr, SHGFP_TYPE_CURRENT, local))) {
         return {};
     }
-    std::filesystem::path base = GetDriveTypeW(L"D:\\") == DRIVE_FIXED ? L"D:\\" : local;
+    std::vector<wchar_t> module(32768);
+    const auto length = GetModuleFileNameW(nullptr, module.data(), static_cast<DWORD>(module.size()));
+    if (!length || length >= module.size()) return {};
+    const auto exeDir = std::filesystem::path(module.data()).parent_path();
+    const DWORD marker = GetFileAttributesW((exeDir / L"TreePie.portable").c_str());
+    const bool portable = marker != INVALID_FILE_ATTRIBUTES && !(marker & FILE_ATTRIBUTE_DIRECTORY);
     UserCache result;
-    result.directory = (base / (L"TreePieCache-" + user + (elevation.TokenIsElevated ? L"-admin" : L""))).wstring();
+    auto base = portable ? exeDir : std::filesystem::path(local) / L"TreePie";
+    if (!portable && !CreateDirectoryW(base.c_str(), nullptr) && GetLastError() != ERROR_ALREADY_EXISTS) return {};
+    result.besideExecutable = portable && !elevation.TokenIsElevated;
+    result.directory = result.besideExecutable ? base.wstring() :
+        (base / (elevation.TokenIsElevated ? L"Cache-admin" : L"Cache")).wstring();
 #ifdef TREEPIE_CACHE_TEST
     wchar_t session[33]{};
     if (GetEnvironmentVariableW(L"TREEPIE_TEST_SESSION", session, 33) != 32 ||
         wcsspn(session, L"0123456789abcdef") != 32) {
         return {};
     }
-    result.directory += std::wstring(L"-test-") + session;
+    result.directory = (exeDir / (std::wstring(L"Cache-test-") + session)).wstring();
+    result.besideExecutable = false;
 #endif
     const std::wstring owner = elevation.TokenIsElevated ? L"BA" : user;
     result.acl = L"O:" + owner + L"D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;" + owner + L")";
@@ -100,19 +111,27 @@ CacheIdentity ResolveCacheIdentity(const std::wstring& path)
         return {};
     }
     const std::filesystem::path store(User().directory);
-    const auto cacheParent = FixedVolumePath(store.parent_path().wstring());
-    if (cacheParent.empty()) {
-        return {};
+    result.directory = User().directory;
+    auto cache = FixedVolumePath(store.wstring());
+    if (cache.empty()) {
+        const auto parent = FixedVolumePath(store.parent_path().wstring());
+        if (parent.empty()) return result; // Data may be on removable storage while scanning a fixed disk.
+        cache = parent + L"\\" + store.filename().wstring();
     }
-    const auto cache = cacheParent + L"\\" + store.filename().wstring();
-    if (Contains(cache, result.volumePath)) {
+    if (!User().besideExecutable && Contains(cache, result.volumePath)) {
         return {};
     }
     if (Contains(result.volumePath, cache)) {
-        result.excludedRelative = cache.substr(result.volumePath.size() + 1);
+        result.excludeFilesOnly = User().besideExecutable;
+        if (cache.size() > result.volumePath.size()) result.excludedRelative = cache.substr(result.volumePath.size() + 1);
     }
-    result.directory = User().directory;
     return result;
+}
+
+std::wstring TreePieDataDirectory()
+{
+    const auto& path = User().directory;
+    return EnsurePrivateCacheDirectory(path) ? path : std::wstring{};
 }
 
 bool EnsurePrivateCacheDirectory(const std::wstring& path)
@@ -121,6 +140,7 @@ bool EnsurePrivateCacheDirectory(const std::wstring& path)
     if (path.empty() || path != user.directory) {
         return false;
     }
+    if (user.besideExecutable) return true;
     PSECURITY_DESCRIPTOR expected = nullptr;
     if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(user.acl.c_str(), SDDL_REVISION_1, &expected, nullptr)) {
         return false;

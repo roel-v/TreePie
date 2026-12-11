@@ -33,10 +33,7 @@ try {
     $start=[CacheProbe]::GetTickCount64()
     $argument = if ($Root -match '^[A-Za-z]:\\$') { $Root } else { '"' + $Root.TrimEnd('\') + '"' }
     $app=Start-Process $exe -ArgumentList '--watch', $argument -PassThru
-    $identity=[Security.Principal.WindowsIdentity]::GetCurrent()
-    $admin=[Security.Principal.WindowsPrincipal]::new($identity).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-    $suffix=if($admin){'-admin'}else{''}
-    $db="D:/TreePieCache-$($identity.User.Value)$suffix-test-$Session/snapshots-v1.sqlite"
+    $db=Join-Path (Split-Path $exe) "Cache-test-$Session/snapshots-v1.sqlite"
     $peak=0L
     $saveStart=0L
     $saveDuration=0L
