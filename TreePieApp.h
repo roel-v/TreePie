@@ -22,6 +22,7 @@ public:
     OpenGLRadialRenderer radialRenderer;
     ReviewPanel review;
     ScanCoordinator scanCoordinator;
+    VolumeSpace volumeSpace;
     std::wstring scanStatus;
     WatchCoordinator watchCoordinator;
     RefreshScheduler refreshScheduler;

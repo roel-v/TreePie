@@ -780,6 +780,7 @@ void manage_WM_COMPLETE(HWND hWnd, WPARAM wParam, LPARAM lParam)
     }
 
     KillTimer(hWnd, TIMER_STARTUP_PROGRESS);
+    g_app.volumeSpace = result->volumeSpace;
     if (result->cached) {
         PublishScanResult(*result);
 #ifdef TREEPIE_CACHE_TEST
@@ -1154,6 +1155,13 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
     return lRet;
 }
 
+static VolumeSpace ReadVolumeSpace(const std::wstring& directory)
+{
+    ULARGE_INTEGER available{}, capacity{};
+    if (!GetDiskFreeSpaceExW(directory.c_str(), &available, &capacity, nullptr)) return {};
+    return {available.QuadPart, capacity.QuadPart};
+}
+
 DWORD WINAPI createObjects(LPVOID lpParam)
 {
     std::unique_ptr<ScanRequest> request(reinterpret_cast<ScanRequest*>(lpParam));
@@ -1193,6 +1201,7 @@ DWORD WINAPI createObjects(LPVOID lpParam)
                     cached->kind = request->kind;
                     cached->generation = request->generation;
                     cached->cached = true;
+                    cached->volumeSpace = ReadVolumeSpace(ScannerPathFromRoot(request->rootPath));
                     cached->root = std::move(tree.root);
                     cached->pathIndex = DirectoryModel::BuildPathIndex(*cached->root);
                     cached->snapshot = {identity, tree.token, tree.captureTime, {}};
@@ -1219,6 +1228,7 @@ DWORD WINAPI createObjects(LPVOID lpParam)
         if (identity.excludeFilesOnly) excluded = excluded.empty() ? scanPath : excluded + L"\\";
         scanner.Scan(*result->root, scanPath, displayName, request->cancelFlag.get(), request->progress.get(),
                      &result->outcome, excluded, identity.excludeFilesOnly);
+        result->volumeSpace = ReadVolumeSpace(ScannerPathFromRoot(request->rootPath));
         if (token && result->outcome == ScanOutcome::Complete && !request->cancelFlag->load()) {
             result->snapshot = {identity, token, static_cast<INT64>(std::time(nullptr)), SnapshotStore::Flatten(*result->root)};
         }

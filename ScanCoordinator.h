@@ -32,7 +32,13 @@ struct ScanRequest {
     std::shared_ptr<ScanProgress> progress;
 };
 
+struct VolumeSpace {
+    ULONGLONG available = 0;
+    ULONGLONG capacity = 0;
+};
+
 struct ScanResult {
+    VolumeSpace volumeSpace;
     bool cached = false;
     SnapshotWrite snapshot;
     ScanOutcome outcome = ScanOutcome::Complete;

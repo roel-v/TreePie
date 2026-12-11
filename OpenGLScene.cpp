@@ -63,7 +63,7 @@ std::wstring LeafName(const std::wstring& path)
     return path.substr(slash + 1, end - slash);
 }
 
-std::wstring SizeText(INT64 bytes)
+std::wstring SizeText(ULONGLONG bytes)
 {
     const wchar_t* units[] = {L"B", L"KiB", L"MiB", L"GiB", L"TiB", L"PiB", L"EiB"};
     double size = static_cast<double>(bytes);
@@ -189,12 +189,21 @@ void DrawTreePieScene(TreePieApp& app, const std::wstring& statusText)
         Graphics g(&hub);
         g.Clear(Color(0, 0, 0, 0));
         const bool hubHovered = hovered == &current;
-        Label(g, LeafName(current.Name()), RectF(0, side / 2.f - font * 1.35f, (float)side, font * 1.4f), font,
+        const auto space = app.volumeSpace;
+        const float middle = side / 2.f - (space.capacity ? font * 0.6f : 0.f);
+        Label(g, LeafName(current.Name()), RectF(0, middle - font * 1.35f, (float)side, font * 1.4f), font,
               hubHovered ? Color(255, 255, 255) : ink,
               StringAlignmentCenter, true);
-        Label(g, SizeText(current.Size()), RectF(0, side / 2.f, (float)side, font * 1.4f), font * 0.82f,
+        Label(g, SizeText(current.Size()), RectF(0, middle, (float)side, font * 1.4f), font * 0.82f,
               hubHovered ? Color(255, 255, 255) : secondary,
               StringAlignmentCenter);
+        if (space.capacity) {
+            const auto percent = std::lround(100.0 * space.available / space.capacity);
+            const auto free = SizeText(space.available) + L" free (" + std::to_wstring(percent) + L"%)";
+            const float freeFont = (std::min)(font * .75f, side / (0.57f * (free.size() + 1)));
+            Label(g, free, RectF(0, middle + font * 1.18f, (float)side, font * 1.25f), freeFont,
+                  hubHovered ? Color(255, 255, 255) : secondary, StringAlignmentCenter);
+        }
     }
     Composite(hub, (w - side) / 2, (h - side) / 2, w, h);
 
