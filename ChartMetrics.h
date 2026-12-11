@@ -7,6 +7,8 @@ namespace ChartMetrics {
 constexpr double hubRadius = 0.76;
 constexpr double outerRadius = 2.45;
 constexpr int inspectorHeight = 48;
+constexpr int watchWidth = 104;
+constexpr int watchHeight = 24;
 constexpr int parentWidth = 96;
 constexpr int parentHeight = 28;
 

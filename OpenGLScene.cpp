@@ -287,7 +287,13 @@ void DrawTreePieScene(TreePieApp& app, const std::wstring& statusText)
             statusText.empty()
                 ? L"Click to review   \u00b7   Double-click to zoom   \u00b7   Right-click to explore   \u00b7   F5 to rescan"
                 : statusText,
-            RectF(10, 25, w - 20.f, 22), 12, secondary, StringAlignmentNear);
+            RectF(10, 25, (std::max)(1.f, w - ChartMetrics::watchWidth - 16.f), 22), 12, secondary, StringAlignmentNear);
+        const bool watching = app.watchCoordinator.IsEnabled();
+        const float buttonX = static_cast<float>(w - ChartMetrics::watchWidth + 3);
+        SolidBrush button(watching ? Color(202, 230, 223) : Color(227, 231, 231));
+        g.FillRectangle(&button, buttonX, 26.f, ChartMetrics::watchWidth - 10.f, 20.f);
+        Label(g, watching ? L"Watch: On" : L"Watch: Off",
+              RectF(buttonX, 25.f, ChartMetrics::watchWidth - 10.f, 22.f), 13, ink, StringAlignmentCenter, true);
     }
     Composite(footer, 0, h - band, w, h);
     app.review.Paint();

@@ -91,6 +91,16 @@ std::wstring cachedCapture;
 bool verifyingFullRoot = false;
 bool startupRequested = false;
 std::wstring pressedPath;
+bool pressedWatch = false;
+
+bool OverWatchControl(HWND window, LPARAM position)
+{
+    RECT rect;
+    GetClientRect(window, &rect);
+    const int x = GET_X_LPARAM(position), y = GET_Y_LPARAM(position);
+    return x >= rect.right - ChartMetrics::watchWidth && x < rect.right &&
+           y >= rect.bottom - ChartMetrics::watchHeight && y < rect.bottom;
+}
 
 std::wstring FormatCapture(INT64 capture)
 {
@@ -476,6 +486,17 @@ bool StartFullScan(bool trySnapshot)
     g_app.window.commandLine = request->rootPath;
 
     return StartScanRequest(std::move(request), L"Scanning...");
+}
+
+void ToggleWatchMode()
+{
+    SetWatchMode(!IsWatchEnabled());
+    if (IsWatchEnabled()) {
+        StartFullScan(); // Subscribe before scanning to catch changes made while paused.
+    } else {
+        StopActiveWatcher();
+    }
+    InvalidateRect(g_app.window.hWnd, nullptr, FALSE);
 }
 
 bool StartSubtreeScan(DirectoryNode* targetDirectory)
@@ -890,7 +911,10 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
     PAINTSTRUCT ps;
 
     if (g_app.created && g_app.review.HandleInput(hWnd, uMsg, wParam, lParam)) {
-        if (uMsg == WM_LBUTTONDOWN || uMsg == WM_LBUTTONUP) pressedPath.clear();
+        if (uMsg == WM_LBUTTONDOWN || uMsg == WM_LBUTTONUP) {
+            pressedPath.clear();
+            pressedWatch = false;
+        }
         g_app.foundDirectory = nullptr;
         // Consume each button transition in its own UI frame, even when Windows
         // coalesces paints between the press and release.
@@ -1002,10 +1026,16 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
         if (g_app.created) {
             ApplyPendingReviewClick(hWnd);
             UpdateHover(hWnd, lParam);
+            pressedWatch = OverWatchControl(hWnd, lParam);
             pressedPath = g_app.foundDirectory ? g_app.foundDirectory->FullPath() : L"";
         }
         break;
     case WM_LBUTTONUP:
+        if (pressedWatch) {
+            pressedWatch = false;
+            if (OverWatchControl(hWnd, lParam)) ToggleWatchMode();
+            break;
+        }
         if (g_app.created && g_app.currentDirectory && g_app.currentDirectory->Parent() &&
             GET_X_LPARAM(lParam) >= 0 && GET_X_LPARAM(lParam) < ChartMetrics::parentWidth &&
             GET_Y_LPARAM(lParam) >= 0 && GET_Y_LPARAM(lParam) < ChartMetrics::parentHeight) {
@@ -1056,6 +1086,10 @@ LRESULT CALLBACK MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
         break;
     case WM_KEYDOWN:
         switch (wParam) {
+        case 'W':
+            if (g_app.created && !(lParam & (1L << 30)) && !(GetKeyState(VK_CONTROL) & 0x8000))
+                ToggleWatchMode();
+            break;
         case VK_F5:
 
             // Process the F5 key.

@@ -1,5 +1,6 @@
 # Run from an interactive Windows desktop with both x64 configurations built.
 # Keep the TreePie window unobscured. The hover check briefly moves and restores the pointer.
+param([string]$BuildRoot = (Split-Path $PSScriptRoot), [string[]]$Configurations = @('Release','Debug'))
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot
 $testRoot = (Resolve-Path (Join-Path $repo 'Debug')).Path
@@ -44,6 +45,15 @@ public class WatchSmoke {
   [DllImport("user32")] static extern bool GetCursorPos(out Point point);
   [DllImport("user32")] static extern bool SetCursorPos(int x,int y);
   [DllImport("user32")] static extern bool GetClientRect(IntPtr w,out Rect rect);
+  public static void ToggleWatch(IntPtr window) {
+    Rect r;
+    GetClientRect(window,out r);
+    var point=new IntPtr(((r.bottom-12)<<16) | (r.right-50));
+    IntPtr result;
+    foreach (uint message in new uint[]{0x201,0x202})
+      if (SendMessageTimeout(window,message,IntPtr.Zero,point,2,3000,out result)==IntPtr.Zero)
+        throw new Exception("Watch toggle timed out");
+  }
   [DllImport("user32")] static extern IntPtr GetDC(IntPtr w);
   [DllImport("user32")] static extern int ReleaseDC(IntPtr w,IntPtr dc);
   [DllImport("gdi32")] static extern uint GetPixel(IntPtr dc,int x,int y);
@@ -170,12 +180,13 @@ public class WatchSmoke {
 }
 '@
 function Test-Watcher($configuration, $fixture, [bool]$busy) {
-    $exe = Join-Path $repo "$configuration/TreePie.exe"
+    $exe = Join-Path $BuildRoot "$configuration/TreePie.exe"
     if ([WatchSmoke]::Watched($fixture)) { throw 'Fixture already in use' }
     $writer = if ($busy) { [WatchSmoke]::Churn((Join-Path $fixture 'module-1')) }
     $app = $null
     try {
-        $app = Start-Process -FilePath $exe -ArgumentList '--watch', ('"' + $fixture + '"') -PassThru
+        $arguments = if ($busy) { '--watch', ('"' + $fixture + '"') } else { '"' + $fixture + '"' }
+        $app = Start-Process -FilePath $exe -ArgumentList $arguments -PassThru
         $wait = [Diagnostics.Stopwatch]::StartNew()
         do {
             Start-Sleep -Milliseconds 50
@@ -183,7 +194,8 @@ function Test-Watcher($configuration, $fixture, [bool]$busy) {
             if ($app.HasExited -or $wait.ElapsedMilliseconds -gt 15000) {
                 throw "No watcher after startup in $configuration"
             }
-        } until ([WatchSmoke]::IsChartWindow($app.MainWindowHandle) -and [WatchSmoke]::Watched($fixture))
+        } until ([WatchSmoke]::IsChartWindow($app.MainWindowHandle) -and [WatchSmoke]::Watched($fixture) -and
+                 ($busy -or $app.MainWindowTitle.EndsWith($fixture)))
         $window = $app.MainWindowHandle
         if ($busy) {
             $max = 0
@@ -219,7 +231,12 @@ function Test-QuietRefresh($configuration, $fixture, $window) {
     [WatchSmoke]::CheckHoverAndZoom($window)
     $before = [WatchSmoke]::SampleChart($window)
     $payload = Join-Path $fixture 'module-1/large.bin'
+    [WatchSmoke]::ToggleWatch($window)
+    if ([WatchSmoke]::Watched($fixture)) { throw 'Watch handle remained open after disabling watch' }
     [IO.File]::WriteAllBytes($payload, [byte[]]::new(1048576))
+    Start-Sleep -Milliseconds 3200
+    if ([WatchSmoke]::Difference($before,[WatchSmoke]::SampleChart($window)) -gt 3) { throw 'Chart changed while paused' }
+    [WatchSmoke]::ToggleWatch($window)
     Start-Sleep -Milliseconds 3200
     $after = [WatchSmoke]::SampleChart($window)
     [IO.File]::Delete($payload)
@@ -259,7 +276,7 @@ foreach ($i in 1..512) {
     $leaf = $child.CreateSubdirectory('leaf')
     [IO.File]::WriteAllBytes((Join-Path $leaf.FullName 'input.dat'), [byte[]]::new($bytes))
 }
-foreach ($configuration in 'Release','Debug') {
+foreach ($configuration in $Configurations) {
     Test-Watcher $configuration $fixture $false
     Test-Watcher $configuration $fixture $true
 }

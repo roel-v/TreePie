@@ -27,9 +27,8 @@ ParsedCommandLine ParseCommandLine()
 
     LocalFree(arguments);
 
-    bool watchEnabled = false;
     po::options_description options("TreePie options");
-    options.add_options()("watch", po::bool_switch(&watchEnabled), "enable filesystem watch mode")(
+    options.add_options()("watch", "enable filesystem watch mode (default)")("no-watch", "start with filesystem watch disabled")(
         "scan-root", po::wvalue<std::vector<std::wstring>>(), "directory to scan");
 
     po::positional_options_description positional;
@@ -43,7 +42,7 @@ ParsedCommandLine ParseCommandLine()
         if (parsed.count("scan-root") != 0) {
             result.scanRoots = parsed["scan-root"].as<std::vector<std::wstring>>();
         }
-        result.watchEnabled = watchEnabled;
+        result.watchEnabled = parsed.count("no-watch") == 0;
     } catch (const po::error&) {
         result.warning = L"Invalid command line; choose a folder to scan.";
     }
