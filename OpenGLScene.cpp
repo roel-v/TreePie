@@ -189,9 +189,9 @@ void DrawTreePieScene(TreePieApp& app, const std::wstring& statusText)
         Graphics g(&hub);
         g.Clear(Color(0, 0, 0, 0));
         const bool hubHovered = hovered == &current;
-        const auto space = app.volumeSpace;
-        const float middle = side / 2.f - (space.capacity ? font * 0.6f : 0.f);
-        Label(g, LeafName(current.Name()), RectF(0, middle - font * 1.35f, (float)side, font * 1.4f), font,
+        const auto& space = app.volumeSpace;
+        const float middle = side / 2.f - (space.capacity ? font * 0.8f : 0.f);
+        Label(g, LeafName(current.Name()), RectF(0, middle - font * 1.1f, (float)side, font * 1.4f), font,
               hubHovered ? Color(255, 255, 255) : ink,
               StringAlignmentCenter, true);
         Label(g, SizeText(current.Size()), RectF(0, middle, (float)side, font * 1.4f), font * 0.82f,
@@ -199,9 +199,9 @@ void DrawTreePieScene(TreePieApp& app, const std::wstring& statusText)
               StringAlignmentCenter);
         if (space.capacity) {
             const auto percent = std::lround(100.0 * space.available / space.capacity);
-            const auto free = SizeText(space.available) + L" free (" + std::to_wstring(percent) + L"%)";
+            const auto free = space.label + L" " + std::to_wstring(percent) + L"% free (" + SizeText(space.available) + L")";
             const float freeFont = (std::min)(font * .75f, side / (0.57f * (free.size() + 1)));
-            Label(g, free, RectF(0, middle + font * 1.18f, (float)side, font * 1.25f), freeFont,
+            Label(g, free, RectF(0, middle + font * 1.65f, (float)side, font * 1.25f), freeFont,
                   hubHovered ? Color(255, 255, 255) : secondary, StringAlignmentCenter);
         }
     }

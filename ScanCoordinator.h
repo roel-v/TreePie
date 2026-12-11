@@ -35,6 +35,7 @@ struct ScanRequest {
 struct VolumeSpace {
     ULONGLONG available = 0;
     ULONGLONG capacity = 0;
+    std::wstring label;
 };
 
 struct ScanResult {

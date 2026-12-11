@@ -1159,7 +1159,13 @@ static VolumeSpace ReadVolumeSpace(const std::wstring& directory)
 {
     ULARGE_INTEGER available{}, capacity{};
     if (!GetDiskFreeSpaceExW(directory.c_str(), &available, &capacity, nullptr)) return {};
-    return {available.QuadPart, capacity.QuadPart};
+    wchar_t mount[MAX_PATH]{};
+    std::wstring label = directory.compare(0, 2, L"\\\\") == 0 ? L"Share" : L"Drive";
+    if (GetVolumePathNameW(directory.c_str(), mount, _countof(mount)) &&
+        wcslen(mount) == 3 && mount[1] == L':') {
+        label.assign(mount, 2);
+    }
+    return {available.QuadPart, capacity.QuadPart, std::move(label)};
 }
 
 DWORD WINAPI createObjects(LPVOID lpParam)
