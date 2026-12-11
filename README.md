@@ -1,5 +1,9 @@
 # TreePie
 
+**Download for Windows (64-bit)** · [Installer (.msi)](https://github.com/roel-v/TreePie/releases/latest/download/TreePie-x64.msi) · [Portable ZIP](https://github.com/roel-v/TreePie/releases/latest/download/TreePie-x64.zip)
+
+<!-- Publish TreePie-x64.msi and TreePie-x64.zip with each stable GitHub release so these direct downloads stay current. -->
+
 TreePie is a Windows disk-usage viewer that shows which folders take up space. I've used its original version (by Marco
 Borgna) since the early 2000's. At some point I had to make some fixes to that version to make it support very longs
 paths but apart from that, I just had a binary that I carried from machine to machine. Every now and then I thought 'oh
