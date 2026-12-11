@@ -202,6 +202,7 @@
   <ItemGroup>
     <Image Include="assets/brand/treepie.ico" />
   </ItemGroup>
+  <Import Project="tools\version.targets" />
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
     <Import Project="$(VCPKG_ROOT)\scripts\buildsystems\msbuild\vcpkg.targets" Condition="'$(VcpkgPropsImported)' != 'true' and Exists('$(VCPKG_ROOT)\scripts\buildsystems\msbuild\vcpkg.targets')" />

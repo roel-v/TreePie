@@ -1,0 +1,37 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+  <Package Name="TreePie" Manufacturer="TreePie contributors" Version="$(var.Version)"
+           UpgradeCode="F484015B-A36A-4C11-8671-C0B3EFECAB82" Scope="perMachine">
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
+    <Property Id="ARPCOMMENTS" Value="TreePie $(var.Label)" />
+    <MediaTemplate EmbedCab="yes" />
+    <Icon Id="TreePie.ico" SourceFile="$(var.Root)\assets\brand\treepie.ico" />
+    <Property Id="ARPPRODUCTICON" Value="TreePie.ico" />
+    <StandardDirectory Id="ProgramMenuFolder" />
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="TreePie">
+        <Component Id="Application" Guid="*">
+          <File Id="TreePieExe" Source="$(var.Root)\Release\TreePie.exe" KeyPath="yes">
+            <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="TreePie"
+                      Advertise="no" WorkingDirectory="INSTALLFOLDER" />
+          </File>
+        </Component>
+        <Component Id="Notices" Guid="*">
+          <File Source="$(var.Work)\Third-party notices.txt" KeyPath="yes" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+    <Feature Id="TreePie" Title="TreePie" Level="1">
+      <ComponentRef Id="Application" />
+      <ComponentRef Id="Notices" />
+    </Feature>
+    <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
+    <UI>
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog"
+               Value="InstallDirDlg" Order="99" Condition="NOT Installed AND NOT PATCH" />
+      <Publish Dialog="InstallDirDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="99" />
+    </UI>
+    <WixVariable Id="WixUIDialogBmp" Value="$(var.Work)\welcome.bmp" />
+    <WixVariable Id="WixUIBannerBmp" Value="$(var.Work)\banner.bmp" />
+  </Package>
+</Wix>

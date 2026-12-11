@@ -1,6 +1,29 @@
 //Microsoft Developer Studio generated resource script.
 //
 #include "resource.h"
+#include "TreePieVersion.h"
+
+1 VERSIONINFO
+ FILEVERSION TREEPIE_VERSION
+ PRODUCTVERSION TREEPIE_VERSION
+ FILEOS 0x40004L
+ FILETYPE 0x1L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "FileDescription", "TreePie disk usage viewer"
+            VALUE "FileVersion", TREEPIE_VERSION_LABEL
+            VALUE "ProductName", "TreePie"
+            VALUE "ProductVersion", TREEPIE_VERSION_LABEL
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END
 
 #define APSTUDIO_READONLY_SYMBOLS
 /////////////////////////////////////////////////////////////////////////////

@@ -1,0 +1,28 @@
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemDefinitionGroup>
+    <ResourceCompile>
+      <AdditionalIncludeDirectories>$(IntDir);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ResourceCompile>
+  </ItemDefinitionGroup>
+  <Target Name="GenerateTreePieVersion" BeforeTargets="PrepareForBuild">
+    <XmlPeek XmlInputPath="$(ProjectDir)version.xml" Query="/version/major_version/text()">
+      <Output TaskParameter="Result" PropertyName="TreePieMajor" />
+    </XmlPeek>
+    <XmlPeek XmlInputPath="$(ProjectDir)version.xml" Query="/version/minor_version/text()">
+      <Output TaskParameter="Result" PropertyName="TreePieMinor" />
+    </XmlPeek>
+    <XmlPeek XmlInputPath="$(ProjectDir)version.xml" Query="/version/patchlevel/text()">
+      <Output TaskParameter="Result" PropertyName="TreePiePatch" />
+    </XmlPeek>
+    <XmlPeek XmlInputPath="$(ProjectDir)version.xml" Query="/version/identifier/text()">
+      <Output TaskParameter="Result" PropertyName="TreePieIdentifier" />
+    </XmlPeek>
+    <PropertyGroup>
+      <TreePieSuffix Condition="'$(TreePieIdentifier)' != ''">-$(TreePieIdentifier)</TreePieSuffix>
+      <TreePieVersionLabel Condition="'$(TreePieVersionLabel)' == ''">$(TreePieMajor).$(TreePieMinor).$(TreePiePatch)$(TreePieSuffix)</TreePieVersionLabel>
+    </PropertyGroup>
+    <MakeDir Directories="$(IntDir)" />
+    <WriteLinesToFile File="$(IntDir)TreePieVersion.h" Overwrite="true" WriteOnlyWhenDifferent="true"
+                      Lines="#define TREEPIE_VERSION $(TreePieMajor),$(TreePieMinor),$(TreePiePatch),0;#define TREEPIE_VERSION_LABEL &quot;$(TreePieVersionLabel)&quot;" />
+  </Target>
+</Project>
