@@ -48,16 +48,26 @@ void DirectoryModel::UnindexSubtree(DirectoryNode& node)
     }
 }
 
+namespace {
+void ApplySizeChange(DirectoryNode* parent, INT64 delta)
+{
+    parent->PropagateSizeDelta(delta);
+    for (; parent; parent = parent->Parent()) parent->SortChildrenBySize();
+}
+}
+
 DirectoryNode* DirectoryModel::ReplaceSubtree(DirectoryNode& target, std::unique_ptr<DirectoryNode> replacement)
 {
     DirectoryNode* parent = target.Parent();
     if (!parent || !replacement) {
         return nullptr;
     }
+    const auto oldSize = target.Size();
     UnindexSubtree(target);
     DirectoryNode* published = parent->ReplaceChild(&target, std::move(replacement));
     AddDirectoryToPathIndex(pathIndex_, published ? *published : target);
     UpdateDirtyAncestors(parent);
+    if (published) ApplySizeChange(parent, published->Size() - oldSize);
     return published;
 }
 
@@ -67,11 +77,13 @@ bool DirectoryModel::RemoveSubtree(DirectoryNode& target)
     if (!parent) {
         return false;
     }
+    const auto oldSize = target.Size();
     UnindexSubtree(target);
     if (!parent->RemoveChild(&target)) {
         AddDirectoryToPathIndex(pathIndex_, target);
         return false;
     }
+    ApplySizeChange(parent, -oldSize);
     UpdateDirtyAncestors(parent);
     return true;
 }

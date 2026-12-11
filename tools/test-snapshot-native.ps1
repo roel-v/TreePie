@@ -10,6 +10,10 @@ Push-Location $output
 try {
     $env:TEMP=$env:TMP=$output
     $common=@('/nologo','/std:c++latest','/EHsc','/MT','/UNDEBUG',"$repo/DirectoryNode.cpp")
+    & cl @common "$repo/tools/test-tree-publication.cpp" "$repo/DirectoryModel.cpp" "$repo/PathUtils.cpp" /Fe:publication-test.exe
+    if($LASTEXITCODE){throw 'Publication test build failed'}
+    & ./publication-test.exe
+    if($LASTEXITCODE){throw 'Tree publication test failed'}
     & cl @common "$repo/tools/test-scan-outcome.cpp" "$repo/DirectoryScanner.cpp" "$repo/CacheIdentity.cpp" advapi32.lib shell32.lib /Fe:scan-test.exe
     if($LASTEXITCODE){throw 'Scanner test build failed'}
     & ./scan-test.exe (Join-Path $output ([guid]::NewGuid().ToString('N')))

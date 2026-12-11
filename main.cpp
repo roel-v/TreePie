@@ -66,6 +66,7 @@ LRESULT CALLBACK MainWndProc(HWND, UINT, WPARAM, LPARAM);
 #define FIND 2
 #define WM_SHELLNOTIFY WM_USER + 2
 
+bool UpdateHover(HWND window, LPARAM position);
 GLvoid drawScene(GLvoid);
 DWORD WINAPI createObjects(LPVOID);
 
@@ -535,6 +536,24 @@ bool StartSubtreeScanFromPath(const std::wstring& path)
     return StartSubtreeScan(targetDirectory);
 }
 
+std::wstring ViewedPath()
+{
+    return g_app.created && g_app.currentDirectory ? g_app.currentDirectory->FullPath() : L"";
+}
+
+void RestorePublishedView(const std::wstring& path)
+{
+    g_app.currentDirectory = path.empty() ? nullptr : FindNearestIndexedDirectory(path);
+    if (!g_app.currentDirectory) g_app.currentDirectory = RootDirectory();
+    g_app.foundDirectory = nullptr;
+    g_app.radialRenderer.Invalidate();
+    POINT pt;
+    const auto window = g_app.window.hWnd;
+    if (GetCursorPos(&pt) && WindowFromPoint(pt) == window && ScreenToClient(window, &pt) &&
+        !g_app.review.CoversPoint(pt)) {
+        UpdateHover(window, MAKELPARAM(pt.x, pt.y));
+    }
+}
 bool ApplyKnownDirectoryDelete(DirectoryNode* targetDirectory,
                                const std::wstring& status = L"Removed cached directory.",
                                bool redraw = true)
@@ -555,20 +574,11 @@ bool ApplyKnownDirectoryDelete(DirectoryNode* targetDirectory,
         return StartFullScan();
     }
 
-    if (IsNodeInSubtree(g_app.currentDirectory, targetDirectory)) {
-        g_app.currentDirectory = parent;
-    }
-    if (IsNodeInSubtree(g_app.foundDirectory, targetDirectory)) {
-        g_app.foundDirectory = 0;
-    }
-
-    const INT64 removedSize = targetDirectory->Size();
-    g_app.radialRenderer.Invalidate();
+    const auto path = ViewedPath();
     if (!g_app.directoryModel.RemoveSubtree(*targetDirectory)) {
         return StartFullScan();
     }
-    parent->PropagateSizeDelta(-removedSize);
-    parent->SortChildrenBySize();
+    RestorePublishedView(path);
     g_app.scanStatus = status;
     if (redraw) {
         drawScene();
@@ -588,7 +598,6 @@ bool ApplyKnownDirectoryDeleteFromPath(const std::wstring& path)
 
 void PublishScanResult(ScanResult& result)
 {
-    g_app.radialRenderer.Invalidate();
     if (result.kind == ScanRequestKind::Subtree) {
         if (result.targetMissing || !result.root) {
             DirectoryNode* target = FindIndexedDirectory(result.targetPath);
@@ -617,39 +626,23 @@ void PublishScanResult(ScanResult& result)
             return;
         }
 
-        const bool currentWasInsideTarget = IsNodeInSubtree(g_app.currentDirectory, target);
-        const bool foundWasInsideTarget = IsNodeInSubtree(g_app.foundDirectory, target);
+        const auto path = ViewedPath();
         DirectoryNode* replacement = g_app.directoryModel.ReplaceSubtree(*target, std::move(result.root));
         if (!replacement) {
             StartFullScan();
             return;
         }
 
-        const INT64 sizeDelta = replacement->Size() - result.oldTargetSize;
-        parent->PropagateSizeDelta(sizeDelta);
-        parent->SortChildrenBySize();
-
-        if (currentWasInsideTarget) {
-            g_app.currentDirectory = replacement;
-        }
-        if (foundWasInsideTarget) {
-            g_app.foundDirectory = 0;
-        }
-
+        RestorePublishedView(path);
         g_app.scanStatus = L"Subtree refreshed.";
         return;
     }
 
-    const std::wstring previousPath = g_app.created && g_app.currentDirectory ? g_app.currentDirectory->FullPath() : L"";
-    const std::wstring hoverPath = g_app.foundDirectory ? g_app.foundDirectory->FullPath() : L"";
+    const auto previousPath = ViewedPath();
     g_app.directoryModel.SwapRoot(result.root, result.pathIndex);
     result.snapshot.retiredRoot = std::move(result.root);
     result.snapshot.retiredIndex = std::move(result.pathIndex);
-    g_app.currentDirectory = previousPath.empty() ? nullptr : FindNearestIndexedDirectory(previousPath);
-    if (!g_app.currentDirectory) {
-        g_app.currentDirectory = RootDirectory();
-    }
-    g_app.foundDirectory = hoverPath.empty() ? nullptr : FindIndexedDirectory(hoverPath);
+    RestorePublishedView(previousPath);
     g_app.created = true;
 
     if (!result.status.empty()) {
