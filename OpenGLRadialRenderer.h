@@ -19,7 +19,7 @@ public:
 
 private:
     struct GlowVertex {
-        GLfloat x, y;
+        GLfloat x, y, z;
         GLubyte r, g, b, alpha;
     };
     void CacheGlow();

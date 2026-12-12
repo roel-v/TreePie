@@ -79,7 +79,8 @@ void OpenGLRadialRenderer::AppendGlow(const RadialLayout::Sector& sector, double
     const double radians = 3.141592653589793 / 180.0;
     const int slices = (std::max)(2, static_cast<int>(sector.sweepAngle / 3));
     auto vertex = [&](double x, double y, GLubyte alpha) {
-        glowVertices_.push_back({static_cast<GLfloat>(x), static_cast<GLfloat>(y),
+        // In the orthographic view, higher opacity is closer to the viewer.
+        glowVertices_.push_back({static_cast<GLfloat>(x), static_cast<GLfloat>(y), alpha / 255.f,
                                  hoverColor.r, hoverColor.g, hoverColor.b, alpha});
     };
     // The first and last vertices of each innermost glow quad sit exactly
@@ -342,17 +343,37 @@ void OpenGLRadialRenderer::Highlight(const DirectoryNode& node)
         }
     }
 
-    glPushAttrib(GL_ENABLE_BIT | GL_LINE_BIT | GL_CURRENT_BIT | GL_COLOR_BUFFER_BIT);
-    glDisable(GL_DEPTH_TEST);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glPushAttrib(GL_ENABLE_BIT | GL_LINE_BIT | GL_CURRENT_BIT | GL_COLOR_BUFFER_BIT |
+                 GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
     const size_t end = selected.innerRadius == 0 ? first + 1 : selected.subtreeEnd;
     glPushClientAttrib(GL_CLIENT_VERTEX_ARRAY_BIT);
     glEnableClientState(GL_VERTEX_ARRAY);
     glEnableClientState(GL_COLOR_ARRAY);
-    glVertexPointer(2, GL_FLOAT, sizeof(GlowVertex), &glowVertices_.front().x);
+    glVertexPointer(3, GL_FLOAT, sizeof(GlowVertex), &glowVertices_.front().x);
     glColorPointer(4, GL_UNSIGNED_BYTE, sizeof(GlowVertex), &glowVertices_.front().r);
-    glDrawArrays(GL_QUADS, glowOffsets_[first], glowOffsets_[end] - glowOffsets_[first]);
+    const auto drawGlow = [&] {
+        glDrawArrays(GL_QUADS, glowOffsets_[first], glowOffsets_[end] - glowOffsets_[first]);
+    };
+
+    // The chart is complete. Reuse depth to select the strongest glow at each
+    // pixel, including where rounded corners overlap adjacent straight edges.
+    glClear(GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LESS);
+    glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+    drawGlow();
+
+    // Blend the winner only once, even when several fragments tie for depth.
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glDepthFunc(GL_EQUAL);
+    glEnable(GL_STENCIL_TEST);
+    glStencilFunc(GL_EQUAL, 0, 1);
+    glStencilOp(GL_KEEP, GL_KEEP, GL_INCR);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    drawGlow();
+    glDisable(GL_STENCIL_TEST);
+    glDisable(GL_DEPTH_TEST);
     glDisableClientState(GL_COLOR_ARRAY);
     glDisable(GL_BLEND);
     glColor3ub(255, 255, 255);

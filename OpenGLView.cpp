@@ -16,7 +16,7 @@ BOOL SetupOpenGLPixelFormat(HDC deviceContext)
     pixelFormatDescriptor.cColorBits = 32;
     pixelFormatDescriptor.cDepthBits = 16;
     pixelFormatDescriptor.cAccumBits = 0;
-    pixelFormatDescriptor.cStencilBits = 0;
+    pixelFormatDescriptor.cStencilBits = 8;
 
     const int pixelFormat = ChoosePixelFormat(deviceContext, &pixelFormatDescriptor);
     if (pixelFormat == 0) {
